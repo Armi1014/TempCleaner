@@ -27,21 +27,21 @@ param(
     [int]$LogRetentionCount,
     [int]$LogRetentionDays,
     [string]$ConfigPath,
-    [string]$OptionsImportPath
+    [switch]$ElevatedRelaunch
 )
 
 $script:AppRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:LogRoot = Join-Path $script:AppRoot 'logs'
 $script:VersionFile = Join-Path $script:AppRoot 'version.json'
 $script:DefaultConfigPath = Join-Path $script:AppRoot 'TempCleaner.config.json'
-$script:RunTimestamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-$script:DefaultUpdateFeed = "https://raw.githubusercontent.com/ardai/TempCleaner/main/version.json"
+$script:RunTimestamp = '{0}_{1}' -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'), $PID
+$script:DefaultUpdateFeed = "https://raw.githubusercontent.com/Armi1014/TempCleaner/main/version.json"
 $script:RunStats = [System.Collections.Generic.List[pscustomobject]]::new()
 $script:ActiveLogFile = $null
 $script:IsSilent = $false
 $script:AllowedCleanupRoots = @()
 $script:CliBoundParameters = @{} + $PSBoundParameters
-$script:Version = [version]'0.6.0'
+$script:Version = [version]'0.6.1'
 $script:PendingLogMessages = [System.Collections.Generic.List[string]]::new()
 
 function Write-LogPending {
@@ -247,7 +247,7 @@ function Test-IsAdministrator {
 }
 
 function Get-AppVersion {
-    $fallbackVersion = [version]'0.6.0'
+    $fallbackVersion = [version]'0.6.1'
     try {
         if (-not (Test-Path -LiteralPath $script:VersionFile)) {
             return $fallbackVersion
@@ -363,8 +363,7 @@ function Resolve-Options {
     }
 
     $resolved = Copy-OptionValues -Target $resolved -Source $ConfigOptions
-    $resolved = Copy-OptionValues -Target $resolved -Source $CliOverrides
-    $resolved = Copy-OptionValues -Target $resolved -Source $ImportOptions
+    $resolved = Restore-ExplicitOptionOverrides -Options $resolved -CliOverrides $CliOverrides -ImportOptions $ImportOptions
 
     return Get-NormalizedOptions -Options $resolved -FallbackPreset $DefaultOptions.Preset
 }
@@ -378,6 +377,10 @@ function Restore-ExplicitOptionOverrides {
 
     $Options = Copy-OptionValues -Target $Options -Source $CliOverrides
     $Options = Copy-OptionValues -Target $Options -Source $ImportOptions
+    if ($CliOverrides.IncludeThumbnails -and -not $CliOverrides.SkipThumbnails -and
+        ($null -eq $ImportOptions -or -not $ImportOptions.PSObject.Properties['SkipThumbnails'])) {
+        $Options.SkipThumbnails = $false
+    }
 
     return $Options
 }
@@ -825,14 +828,12 @@ function Set-PresetOptions {
             $Options.SkipThumbnails = $true
             $Options.IncludeThumbnails = $false
             $Options.DisableNotifications = $false
-            $Options.WhatIf = $false
         }
         'full' {
             $Options.DetailedLog = $true
             $Options.SkipThumbnails = $false
             $Options.IncludeThumbnails = $true
             $Options.DisableNotifications = $false
-            $Options.WhatIf = $false
         }
         'custom' { }
         default {
@@ -1010,7 +1011,9 @@ function Invoke-ModeMenu {
                 $Options.DetailedLog = Get-YesNoResponse "Detailed log file?" $Options.DetailedLog
                 $Options.IncludeThumbnails = Get-YesNoResponse "Clean thumbnail cache?" $Options.IncludeThumbnails
                 $Options.SkipThumbnails = -not $Options.IncludeThumbnails
-                $Options.WhatIf = Get-YesNoResponse "Dry run only (no deletions)?" $Options.WhatIf
+                if (-not $Options.WhatIf) {
+                    $Options.WhatIf = Get-YesNoResponse "Dry run only (no deletions)?" $false
+                }
                 foreach ($state in Get-OptionalCleanupOptionStates -Options $Options) {
                     $Options.$($state.OptionKey) = Get-YesNoResponse $state.Prompt $state.Enabled
                 }
@@ -1297,10 +1300,12 @@ function Get-DeleteFailureKind {
         [Parameter(Mandatory)][string]$Message
     )
 
-    if ($Exception -and $Exception.PSObject.Properties.Name -contains 'HResult') {
-        if ([int]$Exception.HResult -eq -2147024864) {
+    while ($Exception) {
+        if ($Exception.HResult -eq -2147024864 -or
+            ($Exception -is [ComponentModel.Win32Exception] -and $Exception.NativeErrorCode -in @(32, 33))) {
             return 'Busy'
         }
+        $Exception = $Exception.InnerException
     }
 
     if ($Message -match 'being used by another process|cannot access the file|used by another process') {
@@ -1346,6 +1351,13 @@ function Test-IsReparsePoint {
     return ([int]([IO.FileAttributes]::ReparsePoint) -band [int]$Item.Attributes) -ne 0
 }
 
+function Initialize-SafeCleanup {
+    if (-not ('TempCleaner.SafeCleanupFile' -as [type])) {
+        $source = Join-Path $script:AppRoot 'SafeCleanupFile.cs'
+        Add-Type -LiteralPath $source -ErrorAction Stop
+    }
+}
+
 function New-FolderScanResult {
     param(
         [string]$Description,
@@ -1364,6 +1376,8 @@ function New-FolderScanResult {
         AllowedRoots          = @()
         FileItems             = @()
         FolderItems           = @()
+        RootSnapshot          = $null
+        EntrySnapshots        = @{}
         SizeBytes             = 0L
         ScanErrors            = @()
         ReparseSkipCount      = 0
@@ -1413,7 +1427,7 @@ function Invoke-FolderScan {
     if ($pathSafetyIssue) {
         Write-Ui "Skipping $Description (dangerous path: $Path)." -Color Red -VerboseOnly
         Write-Log "${Description}: Skipped unsafe path '$Path' ($pathSafetyIssue)."
-        $scan.PreResolvedResult = 'Skipped'
+        $scan.PreResolvedResult = 'Failed'
         $scan.PreResolvedNote = $pathSafetyIssue
         $stopwatch.Stop()
         $scan.ScanDuration = $stopwatch.Elapsed
@@ -1435,57 +1449,60 @@ function Invoke-FolderScan {
     Write-Ui "  Scanning files..." -Color DarkGray
     Write-Ui ("  {0}" -f $Path) -Color DarkGray -VerboseOnly
 
-    $scanParams = @{
-        LiteralPath = $Path
-        Force       = $true
-        ErrorAction = 'SilentlyContinue'
-    }
-    if (-not $NoRecurse) {
-        $scanParams.Recurse = $true
-    }
-
-    $fileScanErrors = @()
-    $folderScanErrors = @()
-    $rawFileItems = @(Get-ChildItem @scanParams -File -ErrorVariable +fileScanErrors)
-
-    $reparseFiles = @($rawFileItems | Where-Object { Test-IsReparsePoint -Item $_ })
-    $fileItems = @($rawFileItems | Where-Object { -not (Test-IsReparsePoint -Item $_) })
-    foreach ($r in $reparseFiles) {
-        Write-Log ("{0}: Reparse-point file skipped: '{1}'" -f $Description, $r.FullName)
-    }
-    $scan.ReparseSkipCount += $reparseFiles.Count
-
-    if ($IncludePatterns -and $IncludePatterns.Count -gt 0) {
-        $fileItems = @(
-            $fileItems | Where-Object {
-                Test-NameMatchesPatterns -Name $_.Name -Patterns $IncludePatterns
+    Initialize-SafeCleanup
+    $scan.Path = Resolve-NormalizedPath -Path $Path
+    $directories = [System.Collections.Generic.Stack[string]]::new()
+    $directories.Push($scan.Path)
+    $files = [System.Collections.Generic.List[object]]::new()
+    $folders = [System.Collections.Generic.List[object]]::new()
+    $errors = [System.Collections.Generic.List[object]]::new()
+    $scan.SkipDirectoryDeletion = $scan.SkipDirectoryDeletion -or [bool]$IncludePatterns
+    while ($directories.Count -gt 0) {
+        $directory = $directories.Pop()
+        $guard = $null
+        try {
+            $guard = [TempCleaner.SafeCleanupFile]::GuardDirectory($directory)
+            if ($directory -eq $scan.Path) { $scan.RootSnapshot = $guard.Snapshot }
+            elseif (-not $scan.EntrySnapshots[$directory].Matches($guard.Snapshot)) {
+                throw "Directory changed during analysis: $directory"
             }
-        )
-        $scan.SkipDirectoryDeletion = $true
-    }
 
-    $folderItems = @()
-    if (-not $scan.SkipDirectoryDeletion) {
-        $rawFolderItems = @(Get-ChildItem @scanParams -Directory -ErrorVariable +folderScanErrors)
-        $reparseFolders = @($rawFolderItems | Where-Object { Test-IsReparsePoint -Item $_ })
-        $folderItems = @($rawFolderItems | Where-Object { -not (Test-IsReparsePoint -Item $_) })
-        foreach ($r in $reparseFolders) {
-            $linkTarget = $null
-            try { $linkTarget = (Get-Item -LiteralPath $r.FullName -Force -ErrorAction Stop).Target } catch { }
-            $targetText = if ($linkTarget) { " -> $linkTarget" } else { "" }
-            Write-Log ("{0}: Reparse-point directory skipped: '{1}'{2}" -f $Description, $r.FullName, $targetText)
+            Get-ChildItem -LiteralPath $directory -Force -ErrorAction Stop | ForEach-Object {
+                $item = $_
+                if (Test-IsReparsePoint -Item $item) {
+                    $scan.ReparseSkipCount++
+                    Write-Log ("{0}: Reparse point skipped: '{1}'" -f $Description, $item.FullName)
+                }
+                elseif ($item.PSIsContainer -or (-not $IncludePatterns) -or (Test-NameMatchesPatterns -Name $item.Name -Patterns $IncludePatterns)) {
+                    try {
+                        $snapshot = [TempCleaner.SafeCleanupFile]::ReadEntry($item.FullName)
+                        if ($snapshot.IsDirectory -ne [bool]$item.PSIsContainer) { throw "Entry type changed during analysis." }
+                        if ($item.PSIsContainer) {
+                            if (-not $NoRecurse) { $directories.Push($item.FullName) }
+                            if (-not $scan.SkipDirectoryDeletion) { $folders.Add($item) }
+                        }
+                        else {
+                            $files.Add($item)
+                            $scan.SizeBytes += $snapshot.Length
+                        }
+                        $scan.EntrySnapshots[$item.FullName] = $snapshot
+                    }
+                    catch { $errors.Add($_) }
+                }
+            }
         }
-        $scan.ReparseSkipCount += $reparseFolders.Count
+        catch { $errors.Add($_) }
+        finally { if ($guard) { $guard.Dispose() } }
     }
-
-    $scanErrors = @($fileScanErrors + $folderScanErrors)
+    $fileItems = $files.ToArray()
+    $folderItems = $folders.ToArray()
+    $scanErrors = $errors.ToArray()
     foreach ($scanError in $scanErrors) {
         Write-Log ("{0}: Scan issue at '{1}': {2}" -f $Description, $scanError.TargetObject, $scanError.Exception.Message)
     }
 
     $scan.FileItems   = $fileItems
     $scan.FolderItems = $folderItems
-    $scan.SizeBytes   = [long](($fileItems | Measure-Object -Property Length -Sum).Sum)
     $scan.ScanErrors  = $scanErrors
 
     if ($DetailedLog) {
@@ -1555,7 +1572,8 @@ function Invoke-FolderDeletion {
         Files       = $Scan.FileItems.Count
         Folders     = $Scan.FolderItems.Count
         SizeBytes   = $Scan.SizeBytes
-        FreedBytes  = 0
+        FreedBytes  = 0L
+        Deleted     = 0
         Result      = if ($Scan.Simulate) { "WhatIf" } else { "Pending" }
         Duration    = $Scan.ScanDuration
         Notes       = ""
@@ -1610,19 +1628,9 @@ function Invoke-FolderDeletion {
                 }
             }
             try {
-                $removeParams = @{
-                    LiteralPath = $entry.FullName
-                    Force       = $true
-                    ErrorAction = 'Stop'
-                    Confirm     = $false
-                }
-                if ($entry.PSIsContainer) {
-                    $removeParams.Recurse = $true
-                }
-                Remove-Item @removeParams
-                if (-not $entry.PSIsContainer -and $entry.PSObject.Properties.Name -contains 'Length' -and $entry.Length) {
-                    $stats.FreedBytes += [long]$entry.Length
-                }
+                $stats.FreedBytes += [TempCleaner.SafeCleanupFile]::DeleteEntry(
+                    $entry.FullName, $Scan.EntrySnapshots[$entry.FullName], $Scan.Path, $Scan.RootSnapshot)
+                $stats.Deleted++
             }
             catch {
                 $failureKind = Get-DeleteFailureKind -Exception $_.Exception -Message $_.Exception.Message
@@ -1643,7 +1651,7 @@ function Invoke-FolderDeletion {
             $issueNote = Get-TargetIssueNote -BusyCount $busyCount -OtherFailureCount $otherFailureCount -ScanErrorCount $Scan.ScanErrors.Count -ReparseSkipCount $Scan.ReparseSkipCount
             if ($failedEntries.Count -gt 0 -or $Scan.ScanErrors.Count -gt 0) {
                 Write-Log ("{0}: Completed with warnings - {1}" -f $Scan.Description, $issueNote)
-                $stats.Result = "Partial"
+                $stats.Result = if ($stats.Deleted -gt 0) { "Partial" } else { "Failed" }
             }
             else {
                 Write-Log ("{0}: Files deleted successfully ({1})." -f $Scan.Description, $issueNote)
@@ -1718,39 +1726,42 @@ function Show-CompletionBanner {
 function Start-ElevatedRelaunch {
     param([Parameter(Mandatory)][pscustomobject]$Options)
 
-    if (Test-IsAdministrator) { return $true }
     Write-Ui "Requesting administrator privileges..." -Color Yellow
     $exe = if ($PSVersionTable.PSVersion.Major -ge 6) {
         Join-Path $PSHOME 'pwsh.exe'
     } else {
         Join-Path $PSHOME 'powershell.exe'
     }
-    $elevationOptionsPath = Join-Path ([System.IO.Path]::GetTempPath()) ("TempCleaner_options_{0}.json" -f ([guid]::NewGuid().ToString('N')))
-    $Options | ConvertTo-Json -Depth 6 | Set-Content -Path $elevationOptionsPath -Encoding UTF8
-
-    $quotedScriptPath = '"{0}"' -f $PSCommandPath.Replace('"', '""')
-    $quotedOptionsPath = '"{0}"' -f $elevationOptionsPath.Replace('"', '""')
+    $quotedScriptPath = '"{0}"' -f $PSCommandPath
     $launchArgs = @(
-        '-NoLogo',
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        $quotedScriptPath,
-        '-OptionsImportPath',
-        $quotedOptionsPath
+        '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $quotedScriptPath,
+        '-ElevatedRelaunch', '-SkipUpdateCheck', '-Preset', $Options.Preset,
+        '-DetailedLogLimit', $Options.DetailedLogLimit,
+        '-LogRetentionCount', $Options.LogRetentionCount,
+        '-LogRetentionDays', $Options.LogRetentionDays
     )
+    foreach ($name in @('DetailedLog', 'WhatIf', 'DisableNotifications', 'IncludeThumbnails',
+            'IncludeDirectXShaderCache', 'IncludeDeliveryOptimizationCache', 'IncludeWindowsErrorReporting')) {
+        if ($Options.$name) { $launchArgs += "-$name" }
+    }
     try {
-        Start-Process -FilePath $exe -ArgumentList $launchArgs -Verb RunAs -ErrorAction Stop | Out-Null
-        return $true
+        $child = Start-Process -FilePath $exe -ArgumentList $launchArgs -Verb RunAs -Wait -PassThru -ErrorAction Stop
+        return [int]$child.ExitCode
     }
     catch {
-        if (Test-Path -LiteralPath $elevationOptionsPath) {
-            Remove-Item -LiteralPath $elevationOptionsPath -Force -ErrorAction SilentlyContinue
-        }
         Write-Ui "Elevation was canceled or unavailable." -Color Yellow
-        return $false
+        return $null
     }
+}
+
+function Get-CleanupExitCode {
+    param([object[]]$Stats)
+    $failed = @($Stats | Where-Object Result -eq 'Failed').Count
+    $partial = @($Stats | Where-Object Result -eq 'Partial').Count
+    $completed = @($Stats | Where-Object Result -in @('Cleaned', 'WhatIf') ).Count
+    if ($partial -or ($failed -and $completed)) { return 2 }
+    if ($failed) { return 1 }
+    return 0
 }
 
 function Invoke-TempCleaner {
@@ -1773,8 +1784,10 @@ function Invoke-TempCleaner {
     }
 
     $configOptions = $null
-    $configParseFailed = $false
-    if (-not [string]::IsNullOrWhiteSpace($resolvedConfigPath) -and (Test-Path -LiteralPath $resolvedConfigPath)) {
+    if ($ElevatedRelaunch) {
+        $configStatus.Message = 'Using validated relaunch arguments'
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($resolvedConfigPath) -and (Test-Path -LiteralPath $resolvedConfigPath)) {
         try {
             $configOptions = Read-OptionsFile -Path $resolvedConfigPath
             $configStatus.Loaded = $true
@@ -1782,69 +1795,31 @@ function Invoke-TempCleaner {
         }
         catch {
             $configStatus.Message = $_.Exception.Message
-            $configParseFailed = $true
-            Write-LogPending "Config parse failure at '${resolvedConfigPath}': $($_.Exception.Message)"
+            Write-Host ("Invalid configuration '{0}': {1}" -f $resolvedConfigPath, $configStatus.Message) -ForegroundColor Red
+            return 1
         }
     }
     elseif ($script:CliBoundParameters.ContainsKey('ConfigPath')) {
-        $configStatus.Message = 'Config file not found'
+        Write-Host ("Configuration file not found: {0}" -f $resolvedConfigPath) -ForegroundColor Red
+        return 1
     }
     else {
         $configStatus.Message = 'Not found'
     }
 
-    $importOptions = $null
-    $importStatusMessage = ''
-    $hasImportedOptions = -not [string]::IsNullOrWhiteSpace($OptionsImportPath)
-    if ($hasImportedOptions) {
-        if (Test-Path -LiteralPath $OptionsImportPath) {
-            try {
-                $importOptions = Read-OptionsFile -Path $OptionsImportPath
-                $importStatusMessage = 'Loaded'
-            }
-            catch {
-                $importStatusMessage = $_.Exception.Message
-            }
-            finally {
-                Remove-Item -LiteralPath $OptionsImportPath -Force -ErrorAction SilentlyContinue
-            }
-        }
-        else {
-            $importStatusMessage = 'Handoff file not found'
-        }
-    }
-
     $configDefaults = Resolve-Options -DefaultOptions $defaultOptions -ConfigOptions $configOptions -CliOverrides ([pscustomobject]@{}) -ImportOptions $null
-    $options = Resolve-Options -DefaultOptions $defaultOptions -ConfigOptions $configOptions -CliOverrides $cliOverrides -ImportOptions $importOptions
+    $options = Resolve-Options -DefaultOptions $defaultOptions -ConfigOptions $configOptions -CliOverrides $cliOverrides -ImportOptions $null
 
-    if ($configParseFailed) {
-        Write-Ui ("Config file could not be parsed: {0}" -f $resolvedConfigPath) -Color Red
-        Write-Ui ("  {0}" -f $configStatus.Message) -Color Red
-        if ($options.Silent -or $hasImportedOptions) {
-            Write-LogPending "Continuing with default settings (silent or handoff mode)."
-        }
-        else {
-            if (-not (Get-YesNoResponse "Continue with default settings?" $false)) {
-                Write-Ui "Aborted by user due to config parse failure." -Color Yellow
-                return 1
-            }
-            Write-LogPending "User confirmed continuing with default settings after config parse failure."
-        }
+    $interactive = -not $options.Silent -and -not $ElevatedRelaunch
+    if ($options.Silent -and -not $ElevatedRelaunch) {
+        Set-PresetOptions -Name $options.Preset -Options $options
     }
-
-    if ($options.Silent -or $hasImportedOptions) {
-        if ($options.Preset -in @('Basic', 'Full')) {
-            Set-PresetOptions -Name $options.Preset -Options $options
-            $options = Restore-ExplicitOptionOverrides -Options $options -CliOverrides $cliOverrides -ImportOptions $importOptions
-            $options = Get-NormalizedOptions -Options $options -FallbackPreset $defaultOptions.Preset
-        }
-    }
-
-    if (-not $options.Silent -and -not $hasImportedOptions) {
+    elseif (-not $ElevatedRelaunch) {
         $options = Invoke-ModeMenu -Options $options -ConfigDefaults $configDefaults -SettingsPath $resolvedConfigPath
-        $options = Get-NormalizedOptions -Options $options -FallbackPreset $defaultOptions.Preset
-        $configDefaults = Get-NormalizedOptions -Options $configDefaults -FallbackPreset $defaultOptions.Preset
     }
+    if ($interactive) { $cliOverrides.PSObject.Properties.Remove('Preset') }
+    $options = Restore-ExplicitOptionOverrides -Options $options -CliOverrides $cliOverrides -ImportOptions $null
+    $options = Get-NormalizedOptions -Options $options -FallbackPreset $defaultOptions.Preset
 
     $script:IsSilent = $options.Silent
 
@@ -1853,11 +1828,10 @@ function Invoke-TempCleaner {
     $script:AllowedCleanupRoots = @($targets | ForEach-Object { $_.Path })
 
     $isAdmin = Test-IsAdministrator
-    $executionPlan = Get-ExecutionPlan -IsAdmin:$isAdmin -Options $options -HasImportedOptions:$hasImportedOptions
+    $executionPlan = Get-ExecutionPlan -IsAdmin:$isAdmin -Options $options -HasImportedOptions:$ElevatedRelaunch
     if ($executionPlan.ShouldAttemptElevation) {
-        if (Start-ElevatedRelaunch -Options $options) {
-            return 0
-        }
+        $childExitCode = Start-ElevatedRelaunch -Options $options
+        if ($null -ne $childExitCode) { return $childExitCode }
         $executionPlan = Get-ExecutionPlan -IsAdmin:$false -Options $options -HasImportedOptions:$true
         Write-Ui "Continuing without elevation. System targets will be skipped." -Color Yellow
     }
@@ -1868,13 +1842,21 @@ function Invoke-TempCleaner {
         New-Item -ItemType Directory -Path $script:LogRoot -Force | Out-Null
     }
 
-    $rotationResult = Invoke-LogRotation -LogRoot $script:LogRoot -KeepCount $options.LogRetentionCount -MaxAgeDays $options.LogRetentionDays
+    $rotationResult = if ($options.WhatIf) {
+        [pscustomobject]@{ Deleted = 0; Kept = 0 }
+    } else {
+        Invoke-LogRotation -LogRoot $script:LogRoot -KeepCount $options.LogRetentionCount -MaxAgeDays $options.LogRetentionDays
+    }
 
     $logFile = Join-Path $script:LogRoot ("cleanup_{0}.log" -f $script:RunTimestamp)
     $script:ActiveLogFile = $logFile
     Set-Content -LiteralPath $logFile -Value @() -Encoding UTF8
 
-    Write-Log ("Log rotation: deleted {0}, kept {1} (retention: count={2}, days={3})" -f $rotationResult.Deleted, $rotationResult.Kept, $options.LogRetentionCount, $options.LogRetentionDays)
+    if ($options.WhatIf) {
+        Write-Log 'Log rotation skipped during dry run.'
+    } else {
+        Write-Log ("Log rotation: deleted {0}, kept {1} (retention: count={2}, days={3})" -f $rotationResult.Deleted, $rotationResult.Kept, $options.LogRetentionCount, $options.LogRetentionDays)
+    }
     if ($rotationResult.Deleted -gt 0) {
         Write-Ui ("Rotated logs: removed {0} old file(s)." -f $rotationResult.Deleted) -Color DarkGray -VerboseOnly
     }
@@ -1882,9 +1864,6 @@ function Invoke-TempCleaner {
     Write-Log "Running as user: $env:USERNAME"
     Write-Log "Config path: $resolvedConfigPath"
     Write-Log "Config status: $($configStatus.Message)"
-    if ($hasImportedOptions) {
-        Write-Log "Relaunch handoff: $importStatusMessage"
-    }
     Write-Log "Privileges: $(if ($isAdmin) { 'Administrator' } else { 'Standard user' })"
     if (-not $runSystemTargets -and $executionPlan.SystemTargetSkipReason) {
         Write-Log "System targets skipped: $($executionPlan.SystemTargetSkipReason)"
@@ -1893,9 +1872,6 @@ function Invoke-TempCleaner {
     Write-Log "----------------------------------------"
 
     Show-Header
-    if (-not $configParseFailed -and $configStatus.Message -and $configStatus.Message -notin @('Loaded', 'Not found')) {
-        Write-Ui "Config warning: $($configStatus.Message)" -Color Yellow
-    }
 
     if (-not $options.SkipUpdateCheck) {
         Invoke-UpdateCheck -Options $options
@@ -1906,7 +1882,7 @@ function Invoke-TempCleaner {
 
     Write-Ui ("Cleanup started at {0}" -f (Get-Date)) -Color DarkGray -VerboseOnly
     if (-not $options.Silent) {
-        $skipPlanConfirm = $hasImportedOptions
+        $skipPlanConfirm = $false
         $approved = Show-RunPlan -Options $options -Targets $targets -RunSystemTargets:$runSystemTargets -IsAdmin:$isAdmin -SystemTargetSkipReason $executionPlan.SystemTargetSkipReason -SkipConfirmation:$skipPlanConfirm
         if (-not $approved) {
             Write-Ui ""
@@ -1914,12 +1890,16 @@ function Invoke-TempCleaner {
             Write-Log "Cleanup canceled before execution."
             Write-Ui "Press any key to exit..."
             [void][System.Console]::ReadKey($true)
-            return 0
+            return 3
         }
         Write-Section -Title "Cleaning Targets"
     }
 
     $scans = [System.Collections.Generic.List[object]]::new()
+    $cleanThumbs = $options.IncludeThumbnails
+    if (-not $cleanThumbs -and -not $options.SkipThumbnails -and -not $options.Silent) {
+        $cleanThumbs = Get-YesNoResponse "Include Explorer thumbnail cache in the preview?" $false
+    }
     foreach ($t in $targets) {
         if ($t.RequiresAdmin -and -not $runSystemTargets) {
             Write-Log ("{0}: Skipped - {1}" -f $t.Desc, $executionPlan.SystemTargetSkipReason)
@@ -1935,6 +1915,11 @@ function Invoke-TempCleaner {
         $scans.Add($scan) | Out-Null
     }
 
+    if ($cleanThumbs) {
+        $thumbnailScan = Invoke-FolderScan -Path $thumbnailCachePath -Description "Thumbnail Cache (thumbcache*.db)" -Simulate:$options.WhatIf -DetailedLog:$options.DetailedLog -DetailedLogLimit $options.DetailedLogLimit -SilentMode:$options.Silent -IncludePatterns @('thumbcache*.db') -NoRecurse -SkipDirectoryDeletion -AllowedRoots @($thumbnailCachePath)
+        $scans.Add($thumbnailScan)
+    }
+
     if (-not $options.Silent -and $scans.Count -gt 0) {
         $proceed = Show-DeletionPreview -ScanResults @($scans) -Simulate:$options.WhatIf
         if (-not $proceed) {
@@ -1943,67 +1928,12 @@ function Invoke-TempCleaner {
             Write-Log "Cleanup canceled at deletion preview."
             Write-Ui "Press any key to exit..."
             [void][System.Console]::ReadKey($true)
-            return 0
+            return 3
         }
     }
 
     foreach ($scan in $scans) {
         Invoke-FolderDeletion -Scan $scan
-    }
-
-    Write-Ui ""
-    $cleanThumbs = $false
-    if ($options.IncludeThumbnails) {
-        $cleanThumbs = $true
-    }
-    elseif ($options.SkipThumbnails) {
-        Write-Log "Thumbnail Cache: Skipped by preference."
-        Write-Ui "Thumbnail cache skipped." -Color DarkGray -VerboseOnly
-    }
-    elseif (-not $options.Silent) {
-        $cleanThumbs = Get-YesNoResponse "Clear Explorer thumbnail cache? (Explorer may restart)" $false
-    }
-
-    if ($cleanThumbs) {
-        Write-Ui ""
-        $restartExplorer = $false
-        try {
-            if ($options.WhatIf) {
-                Write-Ui "WhatIf: would stop Explorer..." -Color Cyan
-                Write-Log "Thumbnail Cache: WhatIf - Explorer not stopped."
-            }
-            else {
-                $explorerRunning = @(Get-Process explorer -ErrorAction SilentlyContinue).Count -gt 0
-                if ($explorerRunning) {
-                    Write-Ui "Stopping Explorer..." -Color DarkGray
-                    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
-                    $restartExplorer = $true
-                    Write-Log "Thumbnail Cache: Explorer stopped."
-                }
-                else {
-                    Write-Log "Thumbnail Cache: Explorer was not running."
-                }
-            }
-
-            Clear-Folder -Path $thumbnailCachePath -Description "Thumbnail Cache (thumbcache*.db)" -Simulate:$options.WhatIf -DetailedLog:$options.DetailedLog -DetailedLogLimit $options.DetailedLogLimit -SilentMode:$options.Silent -IncludePatterns @('thumbcache*.db') -NoRecurse -SkipDirectoryDeletion -AllowedRoots @($script:AllowedCleanupRoots + $thumbnailCachePath)
-        }
-        finally {
-            if ($options.WhatIf) {
-                Write-Ui "WhatIf: would restart Explorer..." -Color Cyan
-                Write-Log "Thumbnail Cache: WhatIf - Explorer not restarted."
-            }
-            elseif ($restartExplorer) {
-                Write-Ui "Restarting Explorer..." -Color DarkGray
-                try {
-                    Start-Process explorer.exe | Out-Null
-                    Write-Log "Thumbnail Cache: Explorer restarted."
-                }
-                catch {
-                    Write-Ui "Explorer restart failed. See log for details." -Color Yellow
-                    Write-Log "Thumbnail Cache: Failed to restart Explorer: $($_.Exception.Message)"
-                }
-            }
-        }
     }
 
     $freedBytes = 0
@@ -2047,9 +1977,15 @@ function Invoke-TempCleaner {
         [void][System.Console]::ReadKey($true)
     }
 
-    return 0
+    return (Get-CleanupExitCode -Stats @($script:RunStats.ToArray()))
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    exit (Invoke-TempCleaner)
+    try {
+        $ErrorActionPreference = 'Stop'
+        exit (Invoke-TempCleaner)
+    } catch {
+        Write-Host ("Cleanup failed: {0}" -f $_.Exception.Message) -ForegroundColor Red
+        exit 1
+    }
 }

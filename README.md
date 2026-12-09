@@ -1,4 +1,4 @@
-## 🧹 TempCleaner v0.6.0 – PowerShell temp cleaner for Windows
+## 🧹 TempCleaner v0.6.1 – PowerShell temp cleaner for Windows
 
 [![Pester](https://github.com/Armi1014/TempCleaner/actions/workflows/pester.yml/badge.svg)](https://github.com/Armi1014/TempCleaner/actions/workflows/pester.yml)
 
@@ -26,7 +26,7 @@ TempCleaner is not batch-based. `Run-TempCleaner.bat` is only a launcher that fi
 
 ```text
 ============================================================
- TempCleaner v0.6.0
+ TempCleaner v0.6.1
  Safe temp/cache cleanup for Windows
  Session: 2026-04-18 15:51:56
  Safety: Allowlisted targets only, roots blocked
@@ -49,13 +49,13 @@ System targets: skipped - user-only mode
 
 - TempCleaner reads `TempCleaner.config.json` from the app folder by default.
 - Use `-ConfigPath <path>` to load a different config file.
-- Precedence is: built-in defaults < config file < explicit CLI flags < elevation handoff.
+- Explicit CLI switches override the preset and configuration. An effective dry-run request survives preset selection and elevation.
 - Update checks are disabled by default. To opt in, set `"SkipUpdateCheck": false` in the config file.
 - Optional cleanup targets are stored in config and are disabled by default:
   - `IncludeDirectXShaderCache`
   - `IncludeDeliveryOptimizationCache`
   - `IncludeWindowsErrorReporting`
-- Log retention is configurable with `LogRetentionCount` and `LogRetentionDays`.
+- Log retention is configurable with `LogRetentionCount` and `LogRetentionDays`. Dry runs still write a new log and skip log rotation.
 
 ### Automation
 
@@ -63,6 +63,8 @@ System targets: skipped - user-only mode
 - Use `-Silent` for scheduler/automation scenarios.
 - `Basic` ignores optional targets even if they are enabled in settings.
 - `Full` includes any optional targets enabled in settings.
+- Thumbnail cleanup is included in the preview when selected. Explorer stays open and locked files are reported.
+- Exit codes are `0` for success or a clean dry run, `1` for setup failure or unsuccessful cleanup, `2` for a partial result, and `3` for a canceled confirmation.
 - `Custom` asks about optional targets one by one, defaulting to the saved settings values for that run.
 - Supported user-facing script parameters:
   - `-Preset Basic|Full|Custom`

@@ -7,7 +7,7 @@
   "Silent": false,
   "DisableNotifications": false,
   "Preset": "Basic",
-  "UpdateFeed": "https://raw.githubusercontent.com/ardai/TempCleaner/main/version.json",
+  "UpdateFeed": "https://raw.githubusercontent.com/Armi1014/TempCleaner/main/version.json",
   "SkipUpdateCheck": true,
   "UpdateTimeoutSec": 5,
   "UserOnly": false,

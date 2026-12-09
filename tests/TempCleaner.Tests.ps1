@@ -388,6 +388,46 @@ Describe 'TempCleaner config parsing' {
 }
 
 Describe 'TempCleaner deletion preview' {
+    It 'keeps dry run enabled when switching between presets' {
+        $options = New-DefaultOptions
+        $options.WhatIf = $true
+        foreach ($presetName in @('Basic', 'Full', 'Custom')) {
+            Set-PresetOptions -Name $presetName -Options $options
+            $options.WhatIf | Should Be $true
+        }
+    }
+
+    It 'keeps late and edited files when applying a completed preview' {
+        $tempRoot = Join-Path $env:TEMP ("tc_snapshot_{0}" -f [guid]::NewGuid().ToString('N'))
+        $subfolder = Join-Path $tempRoot 'subfolder'
+        New-Item -ItemType Directory -Path $subfolder -Force | Out-Null
+        $original = Join-Path $subfolder 'original.tmp'
+        $edited = Join-Path $subfolder 'edited.tmp'
+        $later = Join-Path $subfolder 'later.tmp'
+        try {
+            Set-Content -LiteralPath $original -Value 'remove'
+            Set-Content -LiteralPath $edited -Value 'initial'
+            $scan = Invoke-FolderScan -Path $tempRoot -Description 'Snapshot guard' -SilentMode -AllowedRoots @($tempRoot)
+            Set-Content -LiteralPath $edited -Value 'keep this new content'
+            Set-Content -LiteralPath $later -Value 'keep'
+            $script:RunStats.Clear()
+            Invoke-FolderDeletion -Scan $scan
+            (Test-Path -LiteralPath $original) | Should Be $false
+            (Test-Path -LiteralPath $edited) | Should Be $true
+            (Test-Path -LiteralPath $later) | Should Be $true
+            (Get-CleanupExitCode -Stats $script:RunStats.ToArray()) | Should Be 2
+        }
+        finally {
+            Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'honors an explicit thumbnail selection over the Basic skip default' {
+        $options = New-DefaultOptions
+        $options = Restore-ExplicitOptionOverrides -Options $options -CliOverrides ([pscustomobject]@{ IncludeThumbnails = $true }) -ImportOptions $null
+        (Get-NormalizedOptions -Options $options).IncludeThumbnails | Should Be $true
+    }
+
     It 'returns scan totals from Invoke-FolderScan without deleting' {
         $tempRoot = Join-Path $env:TEMP ("tc_scan_{0}" -f ([guid]::NewGuid().ToString('N')))
         New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
