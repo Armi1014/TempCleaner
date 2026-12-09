@@ -391,8 +391,8 @@ function Read-OptionsFile {
     )
 
     $raw = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
-    if ([string]::IsNullOrWhiteSpace($raw)) {
-        return [pscustomobject]@{}
+    if ([string]::IsNullOrWhiteSpace($raw) -or -not $raw.TrimStart().StartsWith('{')) {
+        throw "The configuration must contain a JSON object."
     }
 
     return ($raw | ConvertFrom-Json -ErrorAction Stop)
@@ -500,6 +500,8 @@ function Get-OptionalCleanupOptionKeys {
 }
 
 function Get-TargetDescriptors {
+    $windowsRoot = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+    if (-not $windowsRoot) { throw 'Windows did not provide the system directory.' }
     return @(
         [pscustomobject]@{
             Path              = $env:TEMP
@@ -537,28 +539,28 @@ function Get-TargetDescriptors {
             Presets           = @('Full', 'Custom')
         },
         [pscustomobject]@{
-            Path              = 'C:\Windows\Temp'
+            Path              = Join-Path $windowsRoot 'Temp'
             Desc              = 'System Temp Files'
             RequiresAdmin     = $true
             OptionalSettingKey = $null
             Presets           = @('Basic', 'Full', 'Custom')
         },
         [pscustomobject]@{
-            Path              = 'C:\Windows\SoftwareDistribution\Download'
+            Path              = Join-Path $windowsRoot 'SoftwareDistribution\Download'
             Desc              = 'Windows Update Cache'
             RequiresAdmin     = $true
             OptionalSettingKey = $null
             Presets           = @('Basic', 'Full', 'Custom')
         },
         [pscustomobject]@{
-            Path              = 'C:\Windows\Minidump'
+            Path              = Join-Path $windowsRoot 'Minidump'
             Desc              = 'Memory Dumps'
             RequiresAdmin     = $true
             OptionalSettingKey = $null
             Presets           = @('Basic', 'Full', 'Custom')
         },
         [pscustomobject]@{
-            Path              = 'C:\ProgramData\Microsoft\Windows\DeliveryOptimization\Cache'
+            Path              = "$env:PROGRAMDATA\Microsoft\Windows\DeliveryOptimization\Cache"
             Desc              = 'Delivery Optimization Cache'
             RequiresAdmin     = $true
             OptionalSettingKey = 'IncludeDeliveryOptimizationCache'
@@ -658,6 +660,18 @@ function Get-PathSafetyIssue {
         }
         if ($normalized -match '^[\\/]{2}[^\\/]+[\\/][^\\/]+[\\/]?$') {
             return 'UNC share root blocked'
+        }
+    }
+
+    $protectedFolders = @($script:AppRoot)
+    foreach ($folder in @('Windows', 'ProgramFiles', 'ProgramFilesX86', 'UserProfile',
+            'LocalApplicationData', 'CommonApplicationData', 'DesktopDirectory', 'MyDocuments')) {
+        $protectedFolders += [Environment]::GetFolderPath($folder)
+    }
+    foreach ($protected in $protectedFolders) {
+        if ($protected -and ($protected -ieq $normalized -or
+                $protected.StartsWith(($normalized + '\'), [StringComparison]::OrdinalIgnoreCase))) {
+            return 'Protected directory blocked'
         }
     }
 
@@ -1071,7 +1085,7 @@ function Show-RunPlan {
     }
 
     if ($SkipConfirmation) { return $true }
-    return (Get-YesNoResponse "Start cleanup now?" $true)
+    return (Get-YesNoResponse "Start cleanup now?" $false)
 }
 
 function Show-DeletionPreview {
@@ -1112,7 +1126,7 @@ function Show-DeletionPreview {
         return $true
     }
     Write-Ui ""
-    return (Get-YesNoResponse "Proceed with deletion?" $true)
+    return (Get-YesNoResponse "Proceed with deletion?" $false)
 }
 
 function Show-RunSummary {
@@ -1770,7 +1784,11 @@ function Invoke-TempCleaner {
     $defaultOptions = New-DefaultOptions
     $cliOverrides = Get-OptionOverridesFromBoundParameters -BoundParameters $script:CliBoundParameters
 
-    $resolvedConfigPath = if ($script:CliBoundParameters.ContainsKey('ConfigPath') -and -not [string]::IsNullOrWhiteSpace($ConfigPath)) {
+    if ($script:CliBoundParameters.ContainsKey('ConfigPath') -and [string]::IsNullOrWhiteSpace($ConfigPath)) {
+        Write-Host "ConfigPath must specify a file." -ForegroundColor Red
+        return 1
+    }
+    $resolvedConfigPath = if ($script:CliBoundParameters.ContainsKey('ConfigPath')) {
         [Environment]::ExpandEnvironmentVariables($ConfigPath)
     }
     else {

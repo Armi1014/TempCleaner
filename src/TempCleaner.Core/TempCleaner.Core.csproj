@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../SafeCleanupFile.cs" Link="SafeCleanupFile.cs" />
+    <InternalsVisibleTo Include="TempCleaner.Core.Tests" />
+  </ItemGroup>
+</Project>

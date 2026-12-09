@@ -1,0 +1,285 @@
+#nullable enable
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO.Enumeration;
+
+namespace TempCleaner;
+
+public enum CleanupIssueKind { Missing, ReparsePoint, Busy, Changed, Error }
+
+public sealed record CleanupIssue(CleanupIssueKind Kind, string Path, string Detail);
+public sealed record CleanupProgress(string TargetId, int TargetIndex, int TargetCount, long Entries);
+public sealed record TargetResult(string Id, int Files, long Bytes, int DeletedFiles, long DeletedBytes,
+    int DeletedDirectories, int Warnings, bool Missing, IReadOnlyList<CleanupIssue> Issues);
+
+public sealed record CleanupResult(IReadOnlyList<TargetResult> Targets, bool Canceled = false, bool Applied = false)
+{
+    public int ExitCode => Canceled ? 3 :
+        Targets.All(target => target.Warnings == 0) ? 0 :
+        Targets.Any(target => Applied
+            ? target.DeletedFiles > 0 || target.DeletedDirectories > 0
+            : target.Files > 0) ? 2 : 1;
+}
+
+public sealed class CleanupPlan
+{
+    internal CleanupPlan(IReadOnlyList<TargetPlan> targets) => Targets = targets;
+
+    internal IReadOnlyList<TargetPlan> Targets { get; }
+    public CleanupResult Preview => new(Targets.Select(target => target.Result()).ToArray());
+    public bool CanClean => Targets.Any(target => target.Files.Count > 0 || target.Folders.Count > 0);
+}
+
+internal sealed record CleanupEntry(string Path, SafeCleanupFile.Snapshot Snapshot);
+
+internal sealed class TargetPlan(CleanupTarget target)
+{
+    public CleanupTarget Target { get; } = target;
+    public SafeCleanupFile.Snapshot? Root { get; set; }
+    public List<CleanupEntry> Files { get; } = [];
+    public List<CleanupEntry> Folders { get; } = [];
+    public List<CleanupIssue> Issues { get; } = [];
+    public int Warnings { get; private set; }
+    public bool Missing { get; set; }
+    public long Bytes { get; set; }
+
+    public void AddIssue(CleanupIssue issue)
+    {
+        Warnings++;
+        if (Issues.Count < 20)
+            Issues.Add(issue);
+    }
+
+    public TargetResult Result(int deletedFiles = 0, long deletedBytes = 0, int deletedDirectories = 0,
+        int extraWarnings = 0, IReadOnlyList<CleanupIssue>? runIssues = null) =>
+        new(Target.Id, Files.Count, Bytes, deletedFiles, deletedBytes, deletedDirectories,
+            Warnings + extraWarnings, Missing, runIssues ?? Issues.AsReadOnly());
+}
+
+public sealed class CleanupEngine
+{
+    private static readonly EnumerationOptions Enumeration = new()
+    {
+        AttributesToSkip = 0,
+        IgnoreInaccessible = false
+    };
+
+    public CleanupPlan Analyze(IEnumerable<CleanupTarget> targets, CancellationToken cancellation = default,
+        IProgress<CleanupProgress>? progress = null)
+    {
+        var selected = targets.ToArray();
+        if (selected.Length == 0)
+            throw new ArgumentException("Select at least one cleanup target.", nameof(targets));
+
+        var plans = new List<TargetPlan>(selected.Length);
+        // Temp paths can overlap optional caches. Claim every entry only once per plan.
+        var claimed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (CleanupTarget target in selected)
+        {
+            if (TryNormalizeTarget(target.Path, out string root))
+                claimed.Add(root);
+        }
+        for (int index = 0; index < selected.Length; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var target = new TargetPlan(selected[index]);
+            int targetIndex = index + 1;
+            progress?.Report(new(target.Target.Id, targetIndex, selected.Length, 0));
+            AnalyzeTarget(target, claimed, cancellation, entries =>
+                progress?.Report(new(target.Target.Id, targetIndex, selected.Length, entries)));
+            plans.Add(target);
+        }
+        return new(plans);
+    }
+
+    private static void AnalyzeTarget(TargetPlan target, HashSet<string> claimed, CancellationToken cancellation,
+        Action<long> report)
+    {
+        string path = target.Target.Path;
+        if (!TryNormalizeTarget(path, out string root))
+        {
+            target.AddIssue(new(CleanupIssueKind.Error, path, "The cleanup root is invalid or too broad."));
+            return;
+        }
+
+        var next = new Stack<(string Path, SafeCleanupFile.Snapshot? Expected)>();
+        next.Push((root, null));
+        var timer = Stopwatch.StartNew();
+        long entries = 0;
+        while (next.TryPop(out var folder))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                using var guard = SafeCleanupFile.GuardDirectory(folder.Path, root, target.Root);
+                if (folder.Expected is null)
+                    target.Root = guard.Snapshot;
+                else if (!folder.Expected.Matches(guard.Snapshot))
+                {
+                    target.AddIssue(new(CleanupIssueKind.Changed, folder.Path, "Directory changed during analysis."));
+                    continue;
+                }
+
+                foreach (FileSystemInfo item in new DirectoryInfo(folder.Path).EnumerateFileSystemInfos("*", Enumeration))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    entries++;
+                    if (timer.ElapsedMilliseconds >= 125)
+                    {
+                        report(entries);
+                        timer.Restart();
+                    }
+
+                    try
+                    {
+                        FileAttributes attributes = item.Attributes;
+                        if ((attributes & FileAttributes.ReparsePoint) != 0)
+                        {
+                            target.AddIssue(new(CleanupIssueKind.ReparsePoint, item.FullName, "Directory or file redirects elsewhere."));
+                            continue;
+                        }
+
+                        bool isDirectory = (attributes & FileAttributes.Directory) != 0;
+                        if (target.Target.Pattern is { } pattern &&
+                            (isDirectory || !FileSystemName.MatchesSimpleExpression(pattern, item.Name)))
+                            continue;
+
+                        var snapshot = SafeCleanupFile.ReadEntry(item.FullName);
+                        if (snapshot.IsDirectory != isDirectory)
+                        {
+                            target.AddIssue(new(CleanupIssueKind.Changed, item.FullName, "Entry type changed during analysis."));
+                            continue;
+                        }
+
+                        if (isDirectory)
+                        {
+                            next.Push((item.FullName, snapshot));
+                            if (claimed.Add(item.FullName))
+                                target.Folders.Add(new(item.FullName, snapshot));
+                        }
+                        else if (claimed.Add(item.FullName))
+                        {
+                            target.Files.Add(new(item.FullName, snapshot));
+                            target.Bytes += snapshot.Length;
+                        }
+                    }
+                    catch (Exception error) when (IsFileError(error))
+                    {
+                        target.AddIssue(DescribeError(item.FullName, error));
+                    }
+                }
+            }
+            catch (Win32Exception error) when (folder.Expected is null && error.NativeErrorCode is 2 or 3)
+            {
+                target.Missing = true;
+            }
+            catch (Exception error) when (IsFileError(error))
+            {
+                target.AddIssue(DescribeError(folder.Path, error));
+            }
+        }
+        report(entries);
+    }
+
+    public CleanupResult Clean(CleanupPlan plan, CancellationToken cancellation = default,
+        IProgress<CleanupProgress>? progress = null)
+    {
+        var results = new List<TargetResult>(plan.Targets.Count);
+        for (int index = 0; index < plan.Targets.Count; index++)
+        {
+            if (cancellation.IsCancellationRequested)
+                break;
+
+            TargetPlan target = plan.Targets[index];
+            var issues = new List<CleanupIssue>(target.Issues);
+            int files = 0, directories = 0, warnings = 0;
+            long bytes = 0, processed = 0;
+            var timer = Stopwatch.StartNew();
+            progress?.Report(new(target.Target.Id, index + 1, plan.Targets.Count, processed));
+            foreach (CleanupEntry entry in target.Files.Concat(Enumerable.Reverse(target.Folders)))
+            {
+                if (cancellation.IsCancellationRequested)
+                    break;
+                try
+                {
+                    bytes += SafeCleanupFile.DeleteEntry(entry.Path, entry.Snapshot, target.Target.Path, target.Root);
+                    if (entry.Snapshot.IsDirectory)
+                        directories++;
+                    else
+                        files++;
+                }
+                catch (Exception error) when (IsFileError(error))
+                {
+                    warnings++;
+                    if (issues.Count < 20)
+                        issues.Add(DescribeError(entry.Path, error));
+                }
+
+                processed++;
+                if (timer.ElapsedMilliseconds >= 125)
+                {
+                    progress?.Report(new(target.Target.Id, index + 1, plan.Targets.Count, processed));
+                    timer.Restart();
+                }
+            }
+            results.Add(target.Result(files, bytes, directories, warnings, issues.AsReadOnly()));
+        }
+        return new(results.AsReadOnly(), cancellation.IsCancellationRequested, Applied: true);
+    }
+
+    private static bool TryNormalizeTarget(string path, out string root)
+    {
+        root = string.Empty;
+        if (!Path.IsPathFullyQualified(path) || path.Length < 3 || path[1] != ':' || path.IndexOf(':', 2) >= 0)
+            return false;
+        try
+        {
+            root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (root == Path.GetPathRoot(root) || IsSameOrParent(root, AppContext.BaseDirectory))
+                return false;
+
+            string[] protectedFolders =
+            [
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.Windows),
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.UserProfile),
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.LocalApplicationData),
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.CommonApplicationData),
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.DesktopDirectory),
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.MyDocuments)
+            ];
+            foreach (string protectedFolder in protectedFolders)
+            {
+                if (IsSameOrParent(root, protectedFolder))
+                    return false;
+            }
+            return true;
+        }
+        catch (Exception error) when (IsFileError(error) || error is ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSameOrParent(string parent, string path) =>
+        string.Equals(path.TrimEnd('\\'), parent, StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith(parent + "\\", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsFileError(Exception error) =>
+        error is IOException or UnauthorizedAccessException or Win32Exception;
+
+    private static CleanupIssue DescribeError(string path, Exception error)
+    {
+        CleanupIssueKind kind = error is Win32Exception native ? native.NativeErrorCode switch
+        {
+            2 or 3 => CleanupIssueKind.Missing,
+            32 or 33 => CleanupIssueKind.Busy,
+            145 => CleanupIssueKind.Changed,
+            _ => CleanupIssueKind.Error
+        } : error.Message.Contains("reparse point", StringComparison.OrdinalIgnoreCase)
+            ? CleanupIssueKind.ReparsePoint
+            : error.Message.Contains("changed", StringComparison.OrdinalIgnoreCase)
+                ? CleanupIssueKind.Changed
+                : CleanupIssueKind.Error;
+        return new(kind, path, error.Message);
+    }
+}

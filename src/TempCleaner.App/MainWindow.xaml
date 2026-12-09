@@ -1,0 +1,88 @@
+<Window x:Class="TempCleaner.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="870" Height="730" MinWidth="590" MinHeight="480"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="14"
+        Closing="WindowClosing">
+    <Grid Margin="28,22,28,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,18" LastChildFill="True">
+            <Button x:Name="SystemButton" DockPanel.Dock="Right" VerticalAlignment="Top"
+                    Padding="16,8" Click="OpenSystem" />
+            <StackPanel>
+                <TextBlock Text="TempCleaner" FontSize="34" FontWeight="SemiBold" />
+                <TextBlock x:Name="Subtitle" Margin="1,3,14,0" Opacity=".8" TextWrapping="Wrap" />
+            </StackPanel>
+        </DockPanel>
+
+        <Border Grid.Row="1" BorderThickness="1" CornerRadius="10"
+                BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
+                Padding="17,12" Margin="0,0,0,15">
+            <StackPanel>
+                <TextBlock x:Name="StatusTitle" FontSize="20" FontWeight="SemiBold"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="StatusDetail" Margin="0,4,0,0" TextWrapping="Wrap" Opacity=".84" />
+                <ProgressBar x:Name="Progress" Height="5" Margin="0,10,0,0" Visibility="Collapsed"
+                             IsIndeterminate="True" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer x:Name="TargetScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,8,2">
+                <TextBlock x:Name="TargetHeading" FontWeight="SemiBold" FontSize="16" Margin="1,0,0,7" />
+                <ItemsControl x:Name="TargetsView">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{DynamicResource {x:Static SystemColors.ActiveBorderBrushKey}}"
+                                    BorderThickness="0,0,0,1" Padding="6,7" Margin="0,0,0,3">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <CheckBox Content="{Binding Name}" IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                  AutomationProperties.HelpText="{Binding Target.Path}"
+                                                  FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Target.Path}" ToolTip="{Binding Target.Path}"
+                                                   Margin="27,3,8,0" FontSize="12" Opacity=".75"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Notice}" ToolTip="{Binding IssueDetail}"
+                                                   Margin="27,1,8,0" FontSize="12" TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Notice}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Margin="10,0,3,0" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" Text="{Binding Metric}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <DockPanel Grid.Row="3" Margin="0,16,0,0" LastChildFill="False">
+            <Button x:Name="LogButton" DockPanel.Dock="Left" Padding="14,8" Click="OpenLog" />
+            <WrapPanel DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <Button x:Name="CancelButton" Margin="8,0,0,0" Padding="14,8" Click="Cancel" Visibility="Collapsed" />
+                <Button x:Name="AnalyzeButton" Margin="8,0,0,0" Padding="18,8" Click="Analyze" IsDefault="True" />
+                <Button x:Name="CleanButton" Margin="8,0,0,0" Padding="18,8" Click="Clean" />
+            </WrapPanel>
+        </DockPanel>
+    </Grid>
+</Window>

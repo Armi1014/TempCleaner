@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/TempCleaner.App/TempCleaner.App.csproj" />
+  <Project Path="src/TempCleaner.Cli/TempCleaner.Cli.csproj" />
+  <Project Path="src/TempCleaner.Core/TempCleaner.Core.csproj" />
+  <Project Path="tests/TempCleaner.Core.Tests/TempCleaner.Core.Tests.csproj" />
+</Solution>

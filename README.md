@@ -1,11 +1,32 @@
-## 🧹 TempCleaner v0.6.1 – PowerShell temp cleaner for Windows
+# TempCleaner
 
 [![Pester](https://github.com/Armi1014/TempCleaner/actions/workflows/pester.yml/badge.svg)](https://github.com/Armi1014/TempCleaner/actions/workflows/pester.yml)
 
-Fast, offline, telemetry-free temp/cache cleaner for Windows.  
-Unzip it, run `Run-TempCleaner.bat` (launcher for `TempCleaner.ps1`), pick a preset, done.
+An offline Windows utility for reviewing and removing temporary files and caches.
 
-TempCleaner is not batch-based. `Run-TempCleaner.bat` is only a launcher that finds PowerShell and forwards arguments; all cleanup logic lives in `TempCleaner.ps1`.
+## Portable desktop app 0.7.0
+
+1. Extract the ZIP for your Windows architecture to a folder such as Documents.
+2. Open **TempCleaner.exe**. Keep the executable and the other extracted files together.
+3. Select targets, choose **Analyze**, then review the file counts, estimated sizes and skips. Select **Clean selected** and confirm if you want to permanently delete the previewed entries.
+
+The packages include the .NET runtime. Choose **x64** for 64-bit Intel or AMD PCs, **ARM64** for Windows on ARM, or **x86** for 32-bit Windows 10. The GUI follows the Windows display language for Hungarian and otherwise uses English.
+
+The app starts with user targets and standard privileges. **Open system targets** opens a separate administrator window with its own selection and preview. Cache files that are in use are reported and skipped. Preview and cleanup logs are stored under `%LOCALAPPDATA%\TempCleaner\Logs`.
+
+The same package includes `TempCleaner.Cli.exe` for automation:
+
+```powershell
+.\TempCleaner.Cli.exe --analyze --targets user-temp,thumbnails --json
+.\TempCleaner.Cli.exe --clean --yes --targets user-temp
+.\TempCleaner.Cli.exe --list --system
+```
+
+Actual system analysis or cleanup requires an elevated console, `--system`, and explicit `--targets`. JSON results go to standard output and the log path goes to standard error. Use Ctrl+C to cancel. Exit codes are `0` for success, `1` for failure, `2` for a partial result, and `3` for cancellation.
+
+## Legacy PowerShell 0.6.1
+
+Extract the PowerShell ZIP and open `Run-TempCleaner.bat`. Keep `SafeCleanupFile.cs` next to `TempCleaner.ps1`. Existing PowerShell automation can continue to use the script or launcher.
 
 - 🧠 **Presets**: `Basic`, `Full`, or `Custom`
 - 📦 **Cleans**: user + system temp, Windows Update cache, minidumps, optional Explorer `thumbcache*.db`
@@ -83,3 +104,15 @@ System targets: skipped - user-only mode
   - `-LogRetentionCount <int>`
   - `-LogRetentionDays <int>`
   - `-ConfigPath <path>`
+
+## Build and verification
+
+Use the .NET 10 SDK on Windows. The native verification program operates on temporary fixtures.
+
+```powershell
+dotnet build .\TempCleaner.slnx -c Release
+dotnet run --project .\tests\TempCleaner.Core.Tests -c Release --no-build
+.\tools\New-PortablePackages.ps1 -OutputPath .\artifacts\packages
+```
+
+The PowerShell suite uses Pester 3.4.0 and can be run on Windows PowerShell 5.1 and PowerShell 7.

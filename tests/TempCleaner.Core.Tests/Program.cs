@@ -1,0 +1,147 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using TempCleaner;
+
+var engine = new CleanupEngine();
+if (args is ["--benchmark", var fixture])
+{
+    var target = Target(fixture);
+    var samples = new List<double>();
+    CleanupPlan plan = engine.Analyze([target]);
+    for (int i = 0; i < 5; i++)
+    {
+        var time = Stopwatch.StartNew();
+        plan = engine.Analyze([target]);
+        samples.Add(time.Elapsed.TotalMilliseconds);
+    }
+    string[] names = plan.Targets[0].Files.Select(entry => Path.GetRelativePath(fixture, entry.Path))
+        .Order(StringComparer.Ordinal).ToArray();
+    string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", names))));
+    Console.WriteLine(JsonSerializer.Serialize(new
+    {
+        samples,
+        medianMs = samples.Order().ElementAt(2),
+        files = names.Length,
+        bytes = plan.Preview.Targets[0].Bytes,
+        hash,
+        peakMiB = Math.Round(Process.GetCurrentProcess().PeakWorkingSet64 / (1024d * 1024d), 1)
+    }));
+    return;
+}
+
+using var fixtureRoot = new TestDirectory();
+string root = Directory.CreateDirectory(Path.Combine(fixtureRoot.Path, "target")).FullName;
+string child = Directory.CreateDirectory(Path.Combine(root, "subfolder")).FullName;
+string expected = Path.Combine(child, "scanned.tmp");
+string changed = Path.Combine(child, "changed.tmp");
+string replaced = Path.Combine(child, "replaced.tmp");
+string locked = Path.Combine(child, "locked.tmp");
+string late = Path.Combine(child, "late.tmp");
+string outside = Directory.CreateDirectory(Path.Combine(fixtureRoot.Path, "outside")).FullName;
+string protectedFile = Path.Combine(outside, "keep.tmp");
+File.WriteAllText(expected, "1234");
+File.WriteAllText(changed, "123456");
+File.WriteAllText(replaced, "123456");
+File.WriteAllText(locked, "12345678");
+File.WriteAllText(protectedFile, "preserve");
+fixtureRoot.CreateJunction(Path.Combine(child, "junction"), outside);
+
+using (FileStream held = File.Open(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+{
+    CleanupPlan plan = engine.Analyze([Target(root)]);
+    Check(plan.Preview.Targets[0] is { Files: 4, Bytes: 24, Warnings: 1 }, "Scan collects exact candidates and skips a junction.");
+    Check(!plan.Preview.Applied && File.Exists(expected), "Preview never deletes entries.");
+
+    File.WriteAllText(changed, "new content after analysis");
+    File.Move(replaced, replaced + ".old");
+    File.WriteAllText(replaced, "123456");
+    File.WriteAllText(late, "created after analysis");
+    CleanupResult report = engine.Clean(plan);
+    Check(report.ExitCode == 2 && report.Targets[0] is { DeletedFiles: 1, DeletedBytes: 4 } &&
+        report.Targets[0].Issues.Any(issue => issue.Kind == CleanupIssueKind.Busy), "Partial cleanup accounts only for successful removals.");
+    Check(!File.Exists(expected) && File.Exists(late) && File.Exists(changed) && File.Exists(replaced)
+        && File.Exists(locked) && File.Exists(protectedFile), "New, changed, replaced, locked and redirected files remain.");
+
+    CleanupPlan lockedPlan = engine.Analyze([Target(child) with { Pattern = "locked.tmp" }]);
+    Check(engine.Clean(lockedPlan).ExitCode == 1, "A complete deletion failure exits with 1.");
+}
+
+string thumbnails = Directory.CreateDirectory(Path.Combine(fixtureRoot.Path, "thumbnails")).FullName;
+string thumbnail = Path.Combine(thumbnails, "thumbcache_1.db");
+string other = Path.Combine(thumbnails, "other.db");
+File.WriteAllText(thumbnail, "thumbnail");
+File.WriteAllText(other, "unrelated");
+CleanupPlan thumbs = engine.Analyze([Target(thumbnails) with { Pattern = "thumbcache*.db" }]);
+Check(thumbs.Preview.Targets[0].Files == 1, "Only the selected thumbnail filename pattern is included.");
+using (var canceled = new CancellationTokenSource())
+{
+    canceled.Cancel();
+    Check(engine.Clean(thumbs, canceled.Token).ExitCode == 3 && File.Exists(thumbnail), "Cancellation preserves pending files.");
+    try
+    {
+        engine.Analyze([Target(thumbnails)], canceled.Token);
+        throw new InvalidOperationException("Analysis ignored cancellation.");
+    }
+    catch (OperationCanceledException)
+    {
+        Console.WriteLine("PASS  Analysis observes cancellation.");
+    }
+}
+Check(engine.Clean(thumbs).ExitCode == 0 && !File.Exists(thumbnail) && File.Exists(other),
+    "Thumbnail cleanup preserves unrelated files.");
+
+string missing = Path.Combine(fixtureRoot.Path, "absent");
+Check(engine.Analyze([Target(missing)]).Preview.Targets[0].Missing, "Absent optional targets are reported.");
+Check(engine.Analyze([Target(Path.GetPathRoot(fixtureRoot.Path)!)]).Preview.ExitCode == 1,
+    "Drive roots fail closed.");
+Check(engine.Analyze([Target(Path.Combine(child, "junction"))]).Preview.ExitCode == 1,
+    "Junction targets fail closed.");
+string overlap = Directory.CreateDirectory(Path.Combine(thumbnails, "subfolder")).FullName;
+File.WriteAllText(Path.Combine(overlap, "fixture.txt"), "overlap");
+CleanupPlan overlapping = engine.Analyze([Target(thumbnails), Target(overlap) with { Id = "nested" }]);
+Check(overlapping.Preview.Targets.Sum(result => result.Files) == 2 &&
+    engine.Clean(overlapping).ExitCode == 0 && Directory.Exists(overlap),
+    "Overlapping targets count each path once and preserve selected roots.");
+
+static CleanupTarget Target(string path) => new("fixture", "Fixture", "Próba", path);
+
+static void Check(bool success, string scenario)
+{
+    if (!success)
+        throw new InvalidOperationException(scenario);
+    Console.WriteLine($"PASS  {scenario}");
+}
+
+sealed class TestDirectory : IDisposable
+{
+    private readonly List<string> junctions = [];
+    public string Path { get; } =
+        Directory.CreateDirectory(System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"tc_core_{Guid.NewGuid():N}")).FullName;
+
+    public void CreateJunction(string junction, string target)
+    {
+        using Process process = Process.Start(new ProcessStartInfo(
+            System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            $"/d /c mklink /J \"{junction}\" \"{target}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        }) ?? throw new InvalidOperationException("Junction creation did not start.");
+        string errors = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"Could not create fixture junction: {errors}");
+        junctions.Add(junction);
+    }
+
+    public void Dispose()
+    {
+        foreach (string junction in junctions)
+            Directory.Delete(junction);
+        Directory.Delete(Path, recursive: true);
+    }
+}

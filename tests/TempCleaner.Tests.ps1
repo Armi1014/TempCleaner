@@ -75,6 +75,11 @@ Describe 'TempCleaner path safety' {
         (Test-IsDangerousPath -Path '\\server\share\' -AllowedRoots $allowedRoots) | Should Be $true
     }
 
+    It 'blocks a broad Windows directory even when configured as a cleanup root' {
+        $windowsRoot = [Environment]::GetFolderPath('Windows')
+        (Get-PathSafetyIssue -Path $windowsRoot -AllowedRoots @($windowsRoot)) | Should Be 'Protected directory blocked'
+    }
+
     It 'treats malformed paths as dangerous' {
         (Test-IsDangerousPath -Path 'C:\Temp\bad|name' -AllowedRoots $allowedRoots) | Should Be $true
     }
