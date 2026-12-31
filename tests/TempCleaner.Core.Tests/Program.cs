@@ -51,7 +51,8 @@ fixtureRoot.CreateJunction(Path.Combine(child, "junction"), outside);
 using (FileStream held = File.Open(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
 {
     CleanupPlan plan = engine.Analyze([Target(root)]);
-    Check(plan.Preview.Targets[0] is { Files: 4, Bytes: 24, Warnings: 1 }, "Scan collects exact candidates and skips a junction.");
+    Check(plan.Preview.Targets[0] is { Files: 4, Bytes: 24, Warnings: 1 } && plan.DirectoryCount == 1,
+        "Preview counts candidate files and subfolders, excluding the root and junction.");
     Check(!plan.Preview.Applied && File.Exists(expected), "Preview never deletes entries.");
 
     File.WriteAllText(changed, "new content after analysis");
@@ -125,6 +126,11 @@ CleanupPlan overlapping = engine.Analyze([Target(thumbnails), Target(overlap) wi
 Check(overlapping.Preview.Targets.Sum(result => result.Files) == 2 &&
     engine.Clean(overlapping).ExitCode == 0 && Directory.Exists(overlap),
     "Overlapping targets count each path once and preserve selected roots.");
+var emptyFolder = Directory.CreateDirectory(Path.Combine(overlap, "empty")).FullName;
+var foldersOnly = engine.Analyze([Target(overlap)]);
+Check(foldersOnly.CanClean && foldersOnly.DirectoryCount == 1 && foldersOnly.Preview.Targets.Single().Files == 0
+    && engine.Clean(foldersOnly).Targets.Single().DeletedDirectories == 1 && !Directory.Exists(emptyFolder),
+    "An empty subfolder is visible in the preview even when there are no files.");
 
 static CleanupTarget Target(string path) => new("fixture", "Fixture", "Próba", path);
 

@@ -27,6 +27,7 @@ public sealed class CleanupPlan
 
     internal IReadOnlyList<TargetPlan> Targets { get; }
     public CleanupResult Preview => new(Targets.Select(target => target.Result()).ToArray());
+    public long DirectoryCount => Targets.Sum(target => (long)target.Folders.Count);
     public bool CanClean => Targets.Any(target => target.Files.Count > 0 || target.Folders.Count > 0);
 }
 

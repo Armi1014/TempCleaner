@@ -6,11 +6,15 @@ An offline Windows utility for reviewing and removing temporary files and caches
 
 **Custom temporary folders.** The desktop app, CLI and PowerShell script skip the user temp target and report an error if its path matches or contains another built-in cleanup location or the desktop log folder. This applies even when the other target is unselected. For example, if the temp path points to Explorer's cache, only the separately selected thumbnail target can remove its matching files. Set TEMP and TMP to a dedicated temporary folder and restart TempCleaner to resolve a conflict.
 
-## Portable desktop app 0.7.0
+## Portable desktop app 0.8.0
 
 1. Extract the ZIP for your Windows architecture to a folder such as Documents.
 2. Open **TempCleaner.exe**. Keep the executable and the other extracted files together.
-3. Select targets, choose **Analyze**, then review the file counts, estimated sizes and skips. Select **Clean selected** and confirm if you want to permanently delete the previewed entries.
+3. Select categories, choose **Start scan**, then review file counts, estimated sizes and skips. Use **Clean selected** and confirm permanent deletion only after reviewing the preview.
+
+**Show paths** reveals the folders behind the categories. Hover over a row to inspect the full path and any reported issues. **Reset** restores the starting selection. Changing the selection clears the preview. Press **Esc** to back out of confirmation or cancel an operation. Cancellation cannot restore files already removed.
+
+The animated summary counts the size of files actually deleted, which can differ from the change in free disk space. Partial results show an amber warning and the skipped items or errors. Animations respect the Windows animation setting.
 
 The packages include the .NET runtime. Choose **x64** for 64-bit Intel or AMD PCs, **ARM64** for Windows on ARM, or **x86** for 32-bit Windows 10. The GUI follows the Windows display language for Hungarian and otherwise uses English.
 
