@@ -9,6 +9,7 @@ public enum CleanupIssueKind { Missing, ReparsePoint, Busy, Changed, Error, Over
 
 public sealed record CleanupIssue(CleanupIssueKind Kind, string Path, string Detail);
 public sealed record CleanupProgress(string TargetId, int TargetIndex, int TargetCount, long Entries);
+public readonly record struct PreviewFile(string Path, long Bytes);
 public sealed record TargetResult(string Id, int Files, long Bytes, int DeletedFiles, long DeletedBytes,
     int DeletedDirectories, int Warnings, bool Missing, IReadOnlyList<CleanupIssue> Issues);
 
@@ -29,6 +30,47 @@ public sealed class CleanupPlan
     public CleanupResult Preview => new(Targets.Select(target => target.Result()).ToArray());
     public long DirectoryCount => Targets.Sum(target => (long)target.Folders.Count);
     public bool CanClean => Targets.Any(target => target.Files.Count > 0 || target.Folders.Count > 0);
+
+    public IEnumerable<PreviewFile> FilesFor(string targetId) =>
+        Targets.Where(t => t.Target.Id == targetId).SelectMany(t => t.Files)
+            .Select(entry => new PreviewFile(entry.Path, entry.Snapshot.Length));
+
+    // Filtering can only narrow a scan. Keep the original root and entry snapshots for deletion.
+    public CleanupPlan ExcludingFiles(IReadOnlySet<string> excluded)
+    {
+        if (excluded.Count == 0) return this;
+        var keptFolders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var target in Targets)
+        {
+            foreach (var file in target.Files)
+            {
+                if (!excluded.Contains(file.Path)) continue;
+                string? parent = Path.GetDirectoryName(file.Path);
+                while (parent != null && keptFolders.Add(parent))
+                    parent = Path.GetDirectoryName(parent);
+            }
+        }
+
+        var filtered = new List<TargetPlan>(Targets.Count);
+        foreach (var target in Targets)
+        {
+            var copy = new TargetPlan(target.Target) { Root = target.Root, Missing = target.Missing };
+            copy.CopyIssuesFrom(target);
+            foreach (var file in target.Files)
+            {
+                if (excluded.Contains(file.Path)) continue;
+                copy.Files.Add(file);
+                copy.Bytes += file.Snapshot.Length;
+            }
+            // Clearing every file in a category also opts out of its empty folders.
+            if (target.Files.Count == 0 || copy.Files.Count != 0)
+                copy.Folders.AddRange(target.Folders.Where(folder => !keptFolders.Contains(folder.Path)));
+            filtered.Add(copy);
+        }
+        if (filtered.All(target => target.Files.Count == 0) && Targets.Any(target => target.Files.Count > 0))
+            foreach (var target in filtered) target.Folders.Clear();
+        return new(filtered);
+    }
 }
 
 internal sealed record CleanupEntry(string Path, SafeCleanupFile.Snapshot Snapshot);
@@ -43,6 +85,12 @@ internal sealed class TargetPlan(CleanupTarget target)
     public int Warnings { get; private set; }
     public bool Missing { get; set; }
     public long Bytes { get; set; }
+
+    public void CopyIssuesFrom(TargetPlan source)
+    {
+        Warnings = source.Warnings;
+        Issues.AddRange(source.Issues);
+    }
 
     public void AddIssue(CleanupIssue issue)
     {

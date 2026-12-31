@@ -52,6 +52,30 @@ internal static class Program
             Check(system.SettingsLabel.Text == "Settings" && AppPreferences.Load(path) == defaults,
                 "Saving again replaces the existing preferences.");
             system.Close();
+
+            var target = new CleanupTarget("review", "Review", "Áttekintés", fixture.FullName);
+            var row = new TargetRow(target, false, () => { });
+            var excluded = new HashSet<string>(StringComparer.Ordinal);
+            string second = Path.Combine(fixture.FullName, "other.tmp");
+            File.WriteAllText(second, "data");
+            try
+            {
+                var plan = new CleanupEngine().Analyze([target]);
+                int updates = 0;
+                var group = new ReviewCategory(row, plan, 2, excluded, false, () => updates++) { Expanded = true };
+                group.Query = "OTHER.TMP";
+                group.ToggleMatches();
+                Check(group.Matches.Count == 1 && excluded.SetEquals([second]) && updates == 1,
+                    "Filtered bulk changes only affect matching files.");
+                group.Expanded = false;
+                group.Query = "";
+                group.Expanded = true;
+                Check(group.Matches.Count == 2 && group.Matches.Single(f => f.Selected).FullPath == path,
+                    "Clearing a search and reopening a category keeps exclusions.");
+                group.Matches.Single(f => !f.Selected).Selected = true;
+                Check(excluded.Count == 0 && updates == 2, "A kept file can be selected again.");
+            }
+            finally { File.Delete(second); }
         }
         finally
         {

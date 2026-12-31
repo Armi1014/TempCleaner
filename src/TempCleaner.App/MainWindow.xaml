@@ -72,7 +72,7 @@
                         <Path Data="{StaticResource Spark}" Fill="{StaticResource Good}" Width="12" Height="12"
                               Stretch="Fill" Canvas.Left="19"/>
                     </Canvas>
-                    <TextBlock Text="TempCleaner" VerticalAlignment="Center" Margin="8,0,0,0"
+                    <TextBlock Text="TempCleaner" Style="{StaticResource SmoothTitle}" VerticalAlignment="Center" Margin="8,0,0,0"
                                FontSize="20" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="Bold"/>
                     <TextBlock x:Name="ModeLabel" VerticalAlignment="Center" Foreground="{StaticResource Accent}" Margin="16,0,0,0"/>
                 </StackPanel>
@@ -93,7 +93,7 @@
                             <TextBlock x:Name="Kicker" HorizontalAlignment="Center" FontSize="14"
                                        FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
                             <Viewbox StretchDirection="DownOnly" Height="58" Margin="5,0">
-                                <TextBlock x:Name="StatusTitle" FontSize="38" FontWeight="Bold"
+                                <TextBlock x:Name="StatusTitle" Style="{StaticResource SmoothTitle}" FontSize="38" FontWeight="Bold"
                                            FontFamily="Segoe UI Variable Display, Segoe UI"
                                            AutomationProperties.LiveSetting="Polite"/>
                             </Viewbox>
@@ -147,7 +147,7 @@
                         <DockPanel Margin="14,0,4,0">
                             <Button x:Name="SelectButton" DockPanel.Dock="Right" Style="{StaticResource Action}"
                                     Foreground="{StaticResource Accent}" VerticalAlignment="Center" Click="SelectAll"/>
-                            <TextBlock x:Name="TargetHeading" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TargetHeading" Style="{StaticResource SmoothTitle}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </DockPanel>
                         <ScrollViewer Grid.Row="1" x:Name="TargetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <ItemsControl x:Name="TargetsView" VerticalAlignment="Stretch">
@@ -160,6 +160,150 @@
                                                   Checked="AnimateSelection" Unchecked="AnimateSelection"
                                                   ToolTip="{Binding Details}" AutomationProperties.Name="{Binding Name}"
                                                   AutomationProperties.HelpText="{Binding Details}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <ScrollViewer Grid.Row="1" x:Name="ReviewScroll" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                            <ScrollViewer.Resources>
+                                <BooleanToVisibilityConverter x:Key="Visible"/>
+                            </ScrollViewer.Resources>
+                            <ItemsControl x:Name="ReviewView">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#10101C" CornerRadius="14" Margin="0,0,3,8">
+                                            <StackPanel>
+                                                <Button Style="{StaticResource Action}" Click="ToggleCategory"
+                                                        ToolTip="{Binding Row.Details}" AutomationProperties.Name="{Binding Row.Name}"
+                                                        AutomationProperties.HelpText="{Binding Row.Details}"
+                                                        ToolTipService.ShowOnDisabled="True" IsEnabled="{Binding CanExpand}"
+                                                        Padding="0" HorizontalContentAlignment="Stretch">
+                                                    <Grid Margin="14,12">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid Width="38" Height="38">
+                                                            <Border Background="{Binding Row.Color}" Opacity=".12" CornerRadius="11"/>
+                                                            <Path Data="{Binding Row.Symbol}" Width="20" Height="20" Stretch="Uniform"
+                                                                  StrokeThickness="1.65" Stroke="{Binding Row.Color}" StrokeLineJoin="Round"
+                                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
+                                                        </Grid>
+                                                        <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Row.Name}" Style="{StaticResource SmoothTitle}"
+                                                                       Foreground="{StaticResource Ink}" FontSize="15" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding Row.Subtitle}" FontWeight="Normal" Margin="0,3,0,0"
+                                                                       TextTrimming="CharacterEllipsis">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Row.HasWarnings}" Value="True">
+                                                                                <Setter Property="Foreground" Value="{StaticResource Warning}"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="2" Text="{Binding Row.Size}" VerticalAlignment="Center"
+                                                                   Foreground="{StaticResource Accent}" FontSize="14"/>
+                                                        <Path Grid.Column="3" Margin="16,0,4,0" VerticalAlignment="Center"
+                                                              Visibility="{Binding CanExpand,Converter={StaticResource Visible}}"
+                                                              Stroke="{StaticResource Subtle}" StrokeThickness="1.7" StrokeLineJoin="Round">
+                                                            <Path.Style>
+                                                                <Style TargetType="Path">
+                                                                    <Setter Property="Data" Value="M1,1 L7,7 13,1"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Expanded}" Value="True">
+                                                                            <Setter Property="Data" Value="M1,7 L7,1 13,7"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Path.Style>
+                                                        </Path>
+                                                    </Grid>
+                                                </Button>
+                                                <StackPanel Visibility="{Binding Expanded,Converter={StaticResource Visible}}"
+                                                            Margin="10,0,10,10" IsVisibleChanged="RevealFileList">
+                                                    <Border CornerRadius="9" Background="#212133" Margin="3,0,3,2">
+                                                        <DockPanel Margin="12,0,10,0">
+                                                            <Path DockPanel.Dock="Left" Style="{StaticResource Glyph}" Width="14" Height="14"
+                                                                  Stroke="{StaticResource Subtle}" Data="{StaticResource Search}"/>
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding MatchLabel}" VerticalAlignment="Center"
+                                                                       Foreground="{StaticResource Subtle}" FontSize="12"/>
+                                                            <Grid Margin="10,0">
+                                                                <TextBlock Text="{Binding SearchLabel}" VerticalAlignment="Center"
+                                                                           Foreground="{StaticResource Subtle}" FontSize="13" IsHitTestVisible="False">
+                                                                    <TextBlock.Style>
+                                                                        <Style TargetType="TextBlock">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding Text,ElementName=QueryBox}" Value="">
+                                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </TextBlock.Style>
+                                                                </TextBlock>
+                                                                <TextBox x:Name="QueryBox" Background="Transparent" BorderThickness="0" FontSize="13"
+                                                                         Padding="0" Height="36" VerticalContentAlignment="Center" MinWidth="0"
+                                                                         Foreground="{StaticResource Ink}" CaretBrush="{StaticResource Ink}"
+                                                                         AutomationProperties.Name="{Binding SearchLabel}"
+                                                                         Text="{Binding Query,UpdateSourceTrigger=PropertyChanged}">
+                                                                    <TextBox.Template>
+                                                                        <ControlTemplate TargetType="TextBox">
+                                                                            <Border Background="Transparent">
+                                                                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                                                                            </Border>
+                                                                        </ControlTemplate>
+                                                                    </TextBox.Template>
+                                                                </TextBox>
+                                                            </Grid>
+                                                        </DockPanel>
+                                                    </Border>
+                                                    <Button Style="{StaticResource Action}" HorizontalAlignment="Right"
+                                                            Foreground="{StaticResource Accent}" Click="ToggleFiles"
+                                                            Content="{Binding ToggleLabel}" Visibility="{Binding HasMatches,Converter={StaticResource Visible}}"/>
+                                                    <TextBlock Text="{Binding EmptyLabel}" Foreground="{StaticResource Subtle}"
+                                                               Margin="10,14" HorizontalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasMatches}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <ItemsControl ItemsSource="{Binding Matches}" MaxHeight="270"
+                                                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                                                  VirtualizingPanel.ScrollUnit="Pixel">
+                                                        <ItemsControl.Template>
+                                                            <ControlTemplate TargetType="ItemsControl">
+                                                                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                                                              CanContentScroll="True" PreviewMouseWheel="ScrollFiles">
+                                                                    <ItemsPresenter/>
+                                                                </ScrollViewer>
+                                                            </ControlTemplate>
+                                                        </ItemsControl.Template>
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <CheckBox Style="{StaticResource FileRow}" IsChecked="{Binding Selected,Mode=TwoWay}"
+                                                                          ToolTip="{Binding FullPath}" AutomationProperties.Name="{Binding FullPath}"
+                                                                          Checked="AnimateSelection" Unchecked="AnimateSelection"/>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

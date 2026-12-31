@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace TempCleaner
 {
-    // Kept compatible with the Windows PowerShell compiler and shared with the desktop engine.
+    // Both desktop and CLI cleanup use the same Windows handle and snapshot checks.
     public static class SafeCleanupFile
     {
         private const uint ReadAttributes = 0x80;

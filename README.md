@@ -1,121 +1,89 @@
-# TempCleaner
+<div align="center">
 
-[![Pester](https://github.com/Armi1014/TempCleaner/actions/workflows/pester.yml/badge.svg)](https://github.com/Armi1014/TempCleaner/actions/workflows/pester.yml)
+# ✦ TempCleaner
 
-An offline Windows utility for reviewing and removing temporary files and caches.
+### Clean up Windows. Keep the files that matter.
 
-**Custom temporary folders.** The desktop app, CLI and PowerShell script skip the user temp target and report an error if its path matches or contains another built-in cleanup location or the desktop log folder. This applies even when the other target is unselected. For example, if the temp path points to Explorer's cache, only the separately selected thumbnail target can remove its matching files. Set TEMP and TMP to a dedicated temporary folder and restart TempCleaner to resolve a conflict.
+See what’s taking up space, uncheck anything you want to keep, and review the total before you delete.
 
-## Portable desktop app 0.8.1
+**[↓ Download for Windows x64](https://github.com/Armi1014/TempCleaner/releases/download/v0.9.0/TempCleaner-0.9.0-win-x64.zip)** &nbsp; · &nbsp; [ARM64](https://github.com/Armi1014/TempCleaner/releases/download/v0.9.0/TempCleaner-0.9.0-win-arm64.zip) &nbsp; · &nbsp; [x86](https://github.com/Armi1014/TempCleaner/releases/download/v0.9.0/TempCleaner-0.9.0-win-x86.zip) &nbsp; · &nbsp; [Release notes](https://github.com/Armi1014/TempCleaner/releases/tag/v0.9.0)
 
-1. Extract the ZIP for your Windows architecture to a folder such as Documents.
-2. Open **TempCleaner.exe**. Keep the executable and the other extracted files together.
-3. Select categories, choose **Start scan**, then review file counts, estimated sizes and skips. Use **Clean selected** and confirm permanent deletion only after reviewing the preview.
+Portable &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; English & Magyar &nbsp; · &nbsp; MIT licensed
 
-**Show paths** reveals the folders behind the categories. Hover over a row to inspect the full path and any reported issues. **Reset** restores the starting selection. Changing the selection clears the preview. Press **Esc** to back out of confirmation or cancel an operation. Cancellation cannot restore files already removed.
+</div>
 
-The animated summary counts the size of files actually deleted, which can differ from the change in free disk space. Partial results show an amber warning and the skipped items or errors. Animations respect the Windows animation setting.
+![TempCleaner file review showing a 62 MB project backup unchecked and 358.5 MB selected for cleanup](docs/images/review.png)
 
-The desktop app starts in English regardless of the Windows display language. Choose **Settings → Language → Magyar → Save** to switch to Hungarian. You can turn off the floating orb, pointer effects and transitions under **Settings → Animations**. Changes apply immediately after saving and persist in `%LOCALAPPDATA%\TempCleaner\preferences.json`. Changing preferences keeps the current selection and preview.
+## That backup can stay
 
-The packages include the .NET runtime. Choose **x64** for 64-bit Intel or AMD PCs, **ARM64** for Windows on ARM, or **x86** for 32-bit Windows 10.
+A video editor leaves a large preview file in your temp folder. Right next to it is an autosave you might still need. With TempCleaner, you can remove one and keep the other.
 
-The app starts with user targets and standard privileges. **System cleanup** opens a separate administrator window with its own selection and preview. Cache files that are in use are reported and skipped. Preview and cleanup logs are stored under `%LOCALAPPDATA%\TempCleaner\Logs`.
+1. **Start scan** to see how much space each category uses. Scanning leaves the files in place.
+2. **Expand a category** to see the largest files first. Search by name or folder, then hover over a file to see its full path.
+3. **Uncheck what you want to keep.** The count and size update as you go. When you search, the selection button affects only matching files.
+4. **Clean selected** opens a final review. Go back to make changes or confirm permanent deletion.
 
-The same package includes `TempCleaner.Cli.exe` for automation:
+Unchecked paths stay excluded through rescans in the same window. Check a file again to include it. Closing the window clears these exclusions.
+
+> [!IMPORTANT]
+> Cleanup bypasses the Recycle Bin. Press **Esc** to dismiss the confirmation or stop a running operation. Files already removed cannot be restored by canceling.
+
+## See exactly what changed
+
+In this example, TempCleaner found 32 files totaling 420.5 MB. Keeping the 62 MB autosave left **31 files and 358.5 MB** to remove. The screenshots show the same run with sample files.
+
+![TempCleaner reports 31 files and five folders removed, totaling 358.5 MB](docs/images/complete.png)
+
+The final count includes only successful removals. Files that are locked, replaced or changed since the scan can be skipped. Newly created files stay out of the cleanup plan. The size of removed files can differ from the change in free disk space.
+
+## Get started
+
+Choose **x64** for most Intel and AMD PCs, **ARM64** for Windows on Arm, or **x86** for 32-bit Windows 10. Extract the entire ZIP and run **`TempCleaner.exe`**. Keep the extracted files together. The .NET runtime is included.
+
+| Where | What you can review |
+| --- | --- |
+| Your account | Temporary files, Windows internet cache, Explorer thumbnails, DirectX shaders and Windows error reports |
+| **System cleanup** | Windows temporary files, Windows Update downloads, crash dumps, Delivery Optimization cache and system error reports |
+
+System cleanup opens a separate administrator window with its own selection. User cleanup starts with temporary files and the Windows internet cache selected.
+
+<details>
+<summary><strong>Preferences, privacy and logs</strong></summary>
+
+- The desktop app starts in English. For Hungarian, choose **Settings → Language → Magyar → Save**.
+- Turn off movement under **Settings → Animations**. TempCleaner also respects the Windows animation setting.
+- **Show paths** reveals the folders behind the categories. **Reset** restores the starting categories.
+- Preferences are stored in `%LOCALAPPDATA%\TempCleaner\preferences.json`. File exclusions stay in memory.
+- Scan and cleanup logs are saved in `%LOCALAPPDATA%\TempCleaner\Logs`. A scan log records the original candidates in aggregate. The cleanup log reflects your final selection. Check logs for private paths before sharing them.
+- TempCleaner skips junctions and other reparse points. It blocks the user temp location if it matches or contains another built-in cleanup location or the app’s log folder.
+
+</details>
+
+<details>
+<summary><strong>Command line</strong></summary>
+
+The ZIP also includes `TempCleaner.Cli.exe`. Run these commands from the extracted folder.
 
 ```powershell
+.\TempCleaner.Cli.exe --list
 .\TempCleaner.Cli.exe --analyze --targets user-temp,thumbnails --json
-.\TempCleaner.Cli.exe --clean --yes --targets user-temp
 .\TempCleaner.Cli.exe --list --system
 ```
 
-Actual system analysis or cleanup requires an elevated console, `--system`, and explicit `--targets`. JSON results go to standard output and the log path goes to standard error. Use Ctrl+C to cancel. Exit codes are `0` for success, `1` for failure, `2` for a partial result, and `3` for cancellation.
+The CLI starts its own scan and does not inherit desktop exclusions. Use the desktop app for individual file selection. The following command **permanently deletes** eligible files in the user temp folder.
 
-## Legacy PowerShell 0.6.1
-
-Extract the PowerShell ZIP and open `Run-TempCleaner.bat`. Keep `SafeCleanupFile.cs` next to `TempCleaner.ps1`. Existing PowerShell automation can continue to use the script or launcher.
-
-- 🧠 **Presets**: `Basic`, `Full`, or `Custom`
-- 📦 **Cleans**: user + system temp, Windows Update cache, minidumps, optional Explorer `thumbcache*.db`
-- 🧰 **Optional targets**: DirectX shader cache, Delivery Optimization cache, and Windows Error Reporting queues/archives via the Settings menu
-- 🧾 **Per-run logs**: timestamped logs in `logs/` + estimated space freed
-- 📊 **UI**: interactive menu, progress bars, color-coded summary, desktop notification on finish
-- 🛡️ **Safety-first**: allowlisted cleanup roots only, root paths blocked, and non-admin runs automatically fall back to user-only cleanup
-- 🔐 **Safe by design**: no root paths, dry-run option in Custom mode, fully offline (optional update check only)
-
-### ⚡ Quick start
-
-1. Download and extract the ZIP.
-2. Double-click `Run-TempCleaner.bat` (it launches `TempCleaner.ps1` with PowerShell 7 if installed, otherwise Windows PowerShell).
-3. Pick **Basic / Full / Custom** and confirm cleanup. If elevation is available, system targets are included; otherwise TempCleaner still cleans user targets and clearly skips system targets.
-4. Open **Settings** from the main menu if you want to persist optional cleanup targets for future **Full** or **Custom** runs.
-
-### Terminal preview
-
-```text
-============================================================
- TempCleaner v0.6.1
- Safe temp/cache cleanup for Windows
- Session: 2026-04-18 15:51:56
- Safety: Allowlisted targets only, roots blocked
-============================================================
-
-Choose a mode:
-  1. Basic
-  2. Full
-  3. Custom
-  4. Settings
-  5. Exit
-
-Run type: Dry run (simulation only)
-Preset: Full
-Targets: User Temp Files, Edge/IE Cache, DirectX Shader Cache
-System targets: skipped - user-only mode
+```powershell
+.\TempCleaner.Cli.exe --clean --yes --targets user-temp
 ```
 
-### Configuration
+System scans and cleanup require an elevated console, `--system` and explicit `--targets`. JSON results go to standard output and the log path goes to standard error. Press **Ctrl+C** to cancel. Exit codes are `0` for success, `1` for failure, `2` for partial results and `3` for cancellation.
 
-- TempCleaner reads `TempCleaner.config.json` from the app folder by default.
-- Use `-ConfigPath <path>` to load a different config file.
-- Explicit CLI switches override the preset and configuration. An effective dry-run request survives preset selection and elevation.
-- Update checks are disabled by default. To opt in, set `"SkipUpdateCheck": false` in the config file.
-- Optional cleanup targets are stored in config and are disabled by default:
-  - `IncludeDirectXShaderCache`
-  - `IncludeDeliveryOptimizationCache`
-  - `IncludeWindowsErrorReporting`
-- Log retention is configurable with `LogRetentionCount` and `LogRetentionDays`. Dry runs still write a new log and skip log rotation.
+</details>
 
-### Automation
+<details>
+<summary><strong>Build and test on Windows</strong></summary>
 
-- Interactive mode still opens by default, even if you pass CLI flags or set config values.
-- Use `-Silent` for scheduler/automation scenarios.
-- `Basic` ignores optional targets even if they are enabled in settings.
-- `Full` includes any optional targets enabled in settings.
-- Thumbnail cleanup is included in the preview when selected. Explorer stays open and locked files are reported.
-- Exit codes are `0` for success or a clean dry run, `1` for setup failure or unsuccessful cleanup, `2` for a partial result, and `3` for a canceled confirmation.
-- `Custom` asks about optional targets one by one, defaulting to the saved settings values for that run.
-- Supported user-facing script parameters:
-  - `-Preset Basic|Full|Custom`
-  - `-WhatIf`
-  - `-DetailedLog`
-  - `-DetailedLogLimit <int>`
-  - `-IncludeThumbnails`
-  - `-SkipThumbnails`
-  - `-Silent`
-  - `-DisableNotifications`
-  - `-SkipUpdateCheck`
-  - `-UserOnly`
-  - `-IncludeDirectXShaderCache`
-  - `-IncludeDeliveryOptimizationCache`
-  - `-IncludeWindowsErrorReporting`
-  - `-LogRetentionCount <int>`
-  - `-LogRetentionDays <int>`
-  - `-ConfigPath <path>`
-
-## Build and verification
-
-Use the .NET 10 SDK on Windows. The native verification program operates on temporary fixtures.
+Use the .NET 10 SDK. The desktop app uses WPF. The packaging script produces self-contained ZIPs and requires an output folder without conflicting package names.
 
 ```powershell
 dotnet build .\TempCleaner.slnx -c Release
@@ -124,4 +92,10 @@ dotnet run --project .\tests\TempCleaner.App.Tests -c Release --no-build
 .\tools\New-PortablePackages.ps1 -OutputPath .\artifacts\packages
 ```
 
-The PowerShell suite uses Pester 3.4.0 and can be run on Windows PowerShell 5.1 and PowerShell 7.
+</details>
+
+<div align="center">
+
+[All releases](https://github.com/Armi1014/TempCleaner/releases) &nbsp; · &nbsp; [Report an issue](https://github.com/Armi1014/TempCleaner/issues) &nbsp; · &nbsp; [MIT license](LICENSE)
+
+</div>

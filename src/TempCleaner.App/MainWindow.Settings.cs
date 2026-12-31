@@ -64,6 +64,7 @@ public partial class MainWindow
             // The approved plan belongs to the scan, not its presentation language.
             if (lastResult != null)
             {
+                BindReview();
                 ShowResult(lastResult, !lastResult.Applied, animate: false);
                 RefreshControls();
             }

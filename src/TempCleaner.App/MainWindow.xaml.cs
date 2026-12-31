@@ -20,6 +20,9 @@ public partial class MainWindow : Window
     private CleanupResult? lastResult;
     private DispatcherTimer? counter;
     private CleanupPlan? plan;
+    private CleanupPlan? scanPlan;
+    private readonly HashSet<string> excluded = new(StringComparer.Ordinal);
+    private bool Reviewing => scanPlan?.CanClean == true;
     private CancellationTokenSource? active;
     private string? logPath;
     private bool batch;
@@ -102,6 +105,8 @@ public partial class MainWindow : Window
     {
         if (batch) return;
         fresh = true;
+        scanPlan = null;
+        ReviewView.ItemsSource = null;
         plan = null;
         lastResult = null;
         logPath = null;
@@ -114,6 +119,12 @@ public partial class MainWindow : Window
 
     private void SelectAll(object sender, RoutedEventArgs e)
     {
+        if (Reviewing)
+        {
+            SelectionChanged();
+            TargetScroll.ScrollToTop();
+            return;
+        }
         bool select = rows.Any(row => !row.Selected);
         SelectRows(_ => select);
     }
@@ -165,15 +176,20 @@ public partial class MainWindow : Window
     private void RefreshControls()
     {
         bool idle = active is null;
-        bool preview = plan?.CanClean == true;
+        bool preview = Reviewing;
+        TargetHeading.Text = preview ? T("Fájlok áttekintése", "Review files") : T("Kategóriák", "Categories");
+        TargetScroll.Visibility = VisibleIf(!preview);
+        ReviewScroll.Visibility = VisibleIf(preview);
+        ReviewView.IsEnabled = idle;
         bool any = rows.Any(row => row.Selected);
         TargetsView.IsEnabled = SettingsButton.IsEnabled = SystemButton.IsEnabled = SelectButton.IsEnabled = ResetButton.IsEnabled = idle;
-        SelectButton.Content = rows.All(row => row.Selected) ? T("Kijelölés törlése", "Deselect all") : T("Összes kijelölése", "Select all");
+        SelectButton.Content = preview ? T("Kategóriák", "Edit categories")
+            : rows.All(row => row.Selected) ? T("Kijelölés törlése", "Deselect all") : T("Összes kijelölése", "Select all");
         AnalyzeButton.IsEnabled = idle && !preview && any;
         AnalyzeButton.Visibility = VisibleIf(idle && !preview);
         AnalyzeLabel.Text = fresh ? T("Elemzés indítása", "Start scan") : T("Új elemzés", "Scan again");
         AnalyzeIcon.Data = (Geometry)FindResource(fresh ? "Search" : "Refresh");
-        CleanButton.IsEnabled = idle && preview;
+        CleanButton.IsEnabled = idle && preview && plan?.CanClean == true;
         CleanButton.Visibility = RefreshButton.Visibility = VisibleIf(idle && preview);
         LogButton.Visibility = VisibleIf(idle && logPath != null);
         CancelButton.Visibility = VisibleIf(!idle);
@@ -199,7 +215,10 @@ public partial class MainWindow : Window
         {
             var next = await Task.Run(() => engine.Analyze(targets, token, progress));
             token.ThrowIfCancellationRequested();
-            plan = next;
+            scanPlan = next;
+            plan = next.ExcludingFiles(excluded);
+            BindReview();
+            ReviewScroll.ScrollToTop();
             return next.Preview;
         });
     }
@@ -210,10 +229,12 @@ public partial class MainWindow : Window
         var targets = plan.Preview.Targets;
         string size = FormatBytes(targets.Sum(t => t.Bytes));
         long count = targets.Sum(t => (long)t.Files);
-        ConfirmInfo.Text = T($"{count:N0} fájl  ·  {size}", $"{count:N0} files  ·  {size}");
+        ConfirmInfo.Text = T($"{count:N0} fájl  ·  {size}", $"{FileCount(count)}  ·  {size}");
+        long kept = ExcludedCount;
+        if (kept > 0) ConfirmInfo.Text += T($"\n{kept:N0} fájlt kihagysz.", $"\n{FileCount(kept)} will be kept.");
         if (plan.DirectoryCount > 0)
             ConfirmInfo.Text += T($"\nA kijelölt {plan.DirectoryCount:N0} almappából csak az üresen maradókat töröljük.",
-                $"\nOf the {plan.DirectoryCount:N0} selected subfolders, only those left empty will be removed.");
+                $"\nOnly empty subfolders will be removed (up to {plan.DirectoryCount:N0}).");
         Workspace.IsEnabled = false;
         ConfirmPanel.Visibility = Visibility.Visible;
         if (MotionEnabled)
@@ -232,6 +253,8 @@ public partial class MainWindow : Window
     {
         if (!Confirming || active != null || plan is not { CanClean: true } approved) return;
         Dismiss(sender, e);
+        scanPlan = null;
+        ReviewView.ItemsSource = null;
         plan = null;
         lastResult = null;
         logPath = null;
@@ -260,7 +283,7 @@ public partial class MainWindow : Window
         try
         {
             var result = await run(cancellation.Token, progress);
-            lastResult = result;
+            lastResult = scan ? plan!.Preview : result;
             try
             {
                 logPath = CleanupLog.Save(result, scan);
@@ -269,7 +292,7 @@ public partial class MainWindow : Window
             {
                 logPath = null;
             }
-            ShowResult(result, scan);
+            ShowResult(lastResult, scan);
         }
         catch (OperationCanceledException)
         {
@@ -277,6 +300,8 @@ public partial class MainWindow : Window
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            scanPlan = null;
+            ReviewView.ItemsSource = null;
             plan = null;
             SetStatus("", T("A művelet sikertelen", "Operation failed"), error.Message, OrbState.Attention);
         }
@@ -297,8 +322,8 @@ public partial class MainWindow : Window
             int files = scan ? target.Files : target.DeletedFiles;
             long bytes = scan ? target.Bytes : target.DeletedBytes;
             string note = target.Missing ? T("Nincs ilyen mappa", "Folder not found")
-                : scan ? T($"{files:N0} fájl", $"{files:N0} files")
-                : T($"{files:N0} törölt fájl", $"{files:N0} files deleted");
+                : scan ? T($"{files:N0} kijelölt fájl", $"{FileCount(files)} selected")
+                : T($"{files:N0} törölt fájl", $"{FileCount(files)} deleted");
             if (target.Warnings > 0)
             {
                 string reason = target.Issues.Count > 0 ? IssueText(target.Issues[0].Kind) : T("Kihagyva", "Skipped");
@@ -322,11 +347,16 @@ public partial class MainWindow : Window
             : scan && any ? T("Törölhető adatmennyiség", "Estimated cleanup size")
             : success ? T("Sikeres takarítás", "Cleanup complete")
             : !scan && any ? T("Részleges takarítás", "Partial cleanup") : "";
-        string title = any || result.Canceled ? FormatBytes(total)
+        long kept = scan ? ExcludedCount : 0;
+        string title = kept > 0 && !any ? T("Nincs kijelölt fájl", "No files selected")
+            : any || result.Canceled ? FormatBytes(total)
             : warnings > 0 ? T("Nem sikerült", "Could not finish")
             : T("Nincs mit törölni", "Nothing to clean");
-        string detail = scan ? T($"{count:N0} fájl  ·  {folders:N0} almappa", $"{count:N0} files  ·  {folders:N0} subfolders")
-            : T($"{count:N0} törölt fájl  ·  {folders:N0} mappa", $"{count:N0} files and {folders:N0} folders removed");
+        string plural = folders == 1 ? "" : "s";
+        string detail = scan ? T($"{count:N0} fájl  ·  {folders:N0} almappa", $"{FileCount(count)}  ·  {folders:N0} subfolder{plural}")
+            : T($"{count:N0} törölt fájl  ·  {folders:N0} mappa", $"{FileCount(count)} and {folders:N0} folder{plural} removed");
+        if (kept > 0)
+            detail += T($"  ·  {kept:N0} megtartva", $"  ·  {kept:N0} kept");
         if (warnings > 0)
             detail += T($"  ·  {warnings:N0} kihagyás vagy hiba", $"  ·  {warnings:N0} skips or errors");
 
@@ -391,7 +421,9 @@ public partial class MainWindow : Window
         _ => T("Hozzáférési vagy fájlhiba", "Access or file error")
     };
 
-    private static string FormatBytes(long bytes)
+    private static string FileCount(long count) => count == 1 ? "1 file" : $"{count:N0} files";
+
+    internal static string FormatBytes(long bytes)
     {
         double size = bytes;
         string[] units = ["B", "KB", "MB", "GB", "TB"];

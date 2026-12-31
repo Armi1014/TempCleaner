@@ -7,6 +7,14 @@
     <SolidColorBrush x:Key="Good" Color="#75EDD2"/>
     <SolidColorBrush x:Key="Warning" Color="#FFCB88"/>
     <SolidColorBrush x:Key="Line" Color="#1CFFFFFF"/>
+    <Style x:Key="SmoothTitle" TargetType="TextBlock">
+        <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+        <Setter Property="TextOptions.TextRenderingMode" Value="Grayscale"/>
+        <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
+        <Setter Property="CacheMode">
+            <Setter.Value><BitmapCache RenderAtScale="2"/></Setter.Value>
+        </Setter>
+    </Style>
     <LinearGradientBrush x:Key="Primary" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#C7BFFF" Offset="0"/>
         <GradientStop Color="#A493FF" Offset="1"/>
@@ -28,6 +36,7 @@
         <Setter Property="StrokeEndLineCap" Value="Round"/>
     </Style>
     <Style x:Key="Action" TargetType="Button">
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Padding" Value="11,8"/>
@@ -42,7 +51,7 @@
                         <Border Background="{TemplateBinding Background}" CornerRadius="11"/>
                         <local:PointerLight CornerRadius="11"/>
                         <Border x:Name="Tint" CornerRadius="11" BorderThickness="1.5" Background="Transparent"/>
-                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"/>
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -166,7 +175,7 @@
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center"/>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="13,0,9,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" FontSize="14.5" FontWeight="SemiBold"
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource SmoothTitle}" FontSize="14.5" FontWeight="SemiBold"
                                                Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
                                     <TextBlock x:Name="Note" Text="{Binding Subtitle}" Margin="0,3,0,0" FontSize="12.5"
                                                Foreground="{StaticResource Subtle}" TextTrimming="CharacterEllipsis"/>
@@ -200,6 +209,52 @@
                         <DataTrigger Binding="{Binding HasWarnings}" Value="True">
                             <Setter TargetName="Note" Property="Foreground" Value="{StaticResource Warning}"/>
                         </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="FileRow" TargetType="CheckBox">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="ToolTipService.InitialShowDelay" Value="200"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Grid Height="54" Background="Transparent">
+                        <local:PointerLight CornerRadius="8"/>
+                        <Border x:Name="Surface" CornerRadius="8" BorderThickness="1.5" Padding="9,0">
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Left" Width="18" Height="18" Margin="0,0,12,0">
+                                    <Border CornerRadius="5" BorderThickness="1.5" BorderBrush="#777895"/>
+                                    <Border x:Name="Mark" Background="{StaticResource Accent}" CornerRadius="5"
+                                            Opacity="0" RenderTransformOrigin=".5,.5">
+                                        <Path Data="{StaticResource Check}" Width="11" Height="9" Stroke="#171330"
+                                              StrokeThickness="2" Stretch="Fill" StrokeLineJoin="Round"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Border>
+                                </Grid>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Foreground="{StaticResource Subtle}"
+                                           FontSize="13" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource SmoothTitle}" FontSize="14" TextTrimming="CharacterEllipsis"
+                                               Foreground="{StaticResource Ink}" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding Location}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                               Margin="0,2,0,0" Foreground="{StaticResource Subtle}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Mark" Property="Opacity" Value="1"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#0EFFFFFF"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

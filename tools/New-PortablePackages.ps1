@@ -10,7 +10,6 @@ $root = Split-Path -Parent $PSScriptRoot
 $destination = New-Item -ItemType Directory -Path $OutputPath -Force
 $workspace = New-Item -ItemType Directory -Path (Join-Path $root ("artifacts/pack-{0}" -f [guid]::NewGuid().ToString('N')))
 $version = ([xml](Get-Content -LiteralPath (Join-Path $root 'src/Directory.Build.props') -Raw)).Project.PropertyGroup.Version
-$legacyVersion = (Get-Content -LiteralPath (Join-Path $root 'version.json') -Raw | ConvertFrom-Json).version
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
@@ -64,15 +63,11 @@ try {
             Copy-Item -LiteralPath $file.FullName -Destination $app
         }
         Copy-Item -LiteralPath 'README.md', 'LICENSE' -Destination $app
+        $images = New-Item -ItemType Directory -Path (Join-Path $app 'docs/images') -Force
+        Copy-Item -LiteralPath 'docs/images/review.png', 'docs/images/complete.png' -Destination $images.FullName
         Copy-RuntimeNotices $app
         Save-Package $app ("TempCleaner-{0}-{1}.zip" -f $version, $rid)
     }
-
-    $legacy = New-Item -ItemType Directory -Path (Join-Path $workspace.FullName 'powershell')
-    $legacyFiles = @('README.md', 'LICENSE', 'Run-TempCleaner.bat', 'TempCleaner.ps1',
-        'SafeCleanupFile.cs', 'TempCleaner.config.json', 'version.json')
-    Copy-Item -LiteralPath $legacyFiles -Destination $legacy.FullName
-    Save-Package $legacy.FullName ("TempCleaner-{0}-PowerShell.zip" -f $legacyVersion)
 }
 finally {
     Pop-Location

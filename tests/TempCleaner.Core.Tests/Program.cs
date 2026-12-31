@@ -132,6 +132,34 @@ Check(foldersOnly.CanClean && foldersOnly.DirectoryCount == 1 && foldersOnly.Pre
     && engine.Clean(foldersOnly).Targets.Single().DeletedDirectories == 1 && !Directory.Exists(emptyFolder),
     "An empty subfolder is visible in the preview even when there are no files.");
 
+string reviewRoot = Directory.CreateDirectory(Path.Combine(fixtureRoot.Path, "review")).FullName;
+string keepDir = Directory.CreateDirectory(Path.Combine(reviewRoot, "nested", "recovery")).FullName;
+string removeDir = Directory.CreateDirectory(Path.Combine(reviewRoot, "cache")).FullName;
+string keep = Path.Combine(keepDir, "same.tmp");
+string remove = Path.Combine(removeDir, "same.tmp");
+File.WriteAllText(keep, "keep");
+File.WriteAllText(remove, "delete");
+var original = engine.Analyze([Target(reviewRoot)]);
+Check(original.FilesFor("fixture").OrderBy(file => file.Bytes).SequenceEqual(
+    new[] { new PreviewFile(keep, 4), new PreviewFile(remove, 6) }), "Review distinguishes identical names by full path.");
+var none = original.ExcludingFiles(new HashSet<string> { keep, remove });
+Check(!none.CanClean && none.DirectoryCount == 0 && none.Preview.Targets[0] is { Files: 0, Bytes: 0 },
+    "Deselecting every file prevents folder cleanup.");
+var selection = original.ExcludingFiles(new HashSet<string> { keep });
+Check(original.Preview.Targets[0].Files == 2 && original.DirectoryCount == 3 && selection.DirectoryCount == 1
+    && selection.Preview.Targets[0] is { Files: 1, Bytes: 6 }, "Exclusions adjust totals without mutating the scan.");
+var chosen = engine.Clean(selection);
+Check(chosen.ExitCode == 0 && chosen.Targets[0] is { DeletedFiles: 1, DeletedBytes: 6, DeletedDirectories: 1 }
+    && File.Exists(keep) && !Directory.Exists(removeDir), "An excluded file protects its ancestors without false warnings.");
+string edited = Path.Combine(reviewRoot, "edited.tmp");
+File.WriteAllText(edited, "initial");
+var stale = engine.Analyze([Target(reviewRoot)]);
+File.WriteAllText(edited, "changed after analysis");
+File.WriteAllText(Path.Combine(reviewRoot, "new.tmp"), "new");
+var guarded = engine.Clean(stale.ExcludingFiles(new HashSet<string> { keep }));
+Check(guarded.ExitCode == 1 && File.Exists(edited) && File.Exists(keep) && File.Exists(Path.Combine(reviewRoot, "new.tmp")),
+    "Editing a selection never refreshes snapshots or includes later arrivals.");
+
 static CleanupTarget Target(string path) => new("fixture", "Fixture", "Próba", path);
 
 static void Check(bool success, string scenario)
