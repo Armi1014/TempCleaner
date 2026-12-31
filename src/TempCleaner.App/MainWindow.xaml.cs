@@ -15,6 +15,10 @@ public partial class MainWindow : Window
 {
     private readonly CleanupEngine engine = new();
     private bool hungarian;
+    private AppPreferences prefs;
+    private readonly bool desktop;
+    private string mode;
+    private readonly HashSet<string> locked = new(StringComparer.Ordinal);
     private readonly bool system;
     private TargetRow[] rows;
     private CleanupResult? lastResult;
@@ -30,27 +34,52 @@ public partial class MainWindow : Window
     private bool fresh = true;
     private bool Confirming => ConfirmPanel.Visibility == Visibility.Visible;
 
-    public MainWindow(bool system, bool hungarian, bool animations = true)
+    public MainWindow(bool system, bool hungarian, bool animations = true) : this(system, hungarian, animations, null) { }
+
+    internal MainWindow(bool system, bool hungarian, bool animations, AppPreferences? saved)
     {
+        desktop = saved != null;
+        prefs = saved ?? new AppPreferences(hungarian ? "hu" : "en", animations);
+        mode = system ? "Custom" : prefs.Mode;
         InitializeComponent();
+        if (!system && prefs.Width >= MinWidth && prefs.Height >= MinHeight)
+        {
+            Width = prefs.Width;
+            Height = prefs.Height;
+        }
+        ApplyTheme(prefs.Theme);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         this.system = system;
         this.hungarian = hungarian;
         this.animations = animations;
-        rows = CleanupCatalog.GetTargets(system).Select(target => new TargetRow(target, hungarian, SelectionChanged)).ToArray();
-        TargetsView.ItemsSource = rows;
+        paths = !system && prefs.ShowPaths;
+        rows = CleanupCatalog.GetTargets(system).Select(target =>
+            new TargetRow(target, hungarian, ManualSelection,
+                system ? false : mode == "Custom" && prefs.Selected != null ? prefs.Selected.Contains(target.Id)
+                : MatchesMode(mode, target), prefs.Language)).ToArray();
+        BindTargets();
         Localize();
         SelectionChanged();
         Loaded += (_, _) => SystemParameters.StaticPropertyChanged += WindowsPreferencesChanged;
         ContentRendered += (_, _) =>
         {
+            if (desktop && !system)
+            {
+                if (prefs.Maximized) WindowState = WindowState.Maximized;
+                ConfigureTray();
+                if (prefs.Updates && (prefs.LastCheck > DateTime.UtcNow || DateTime.UtcNow - prefs.LastCheck >= TimeSpan.FromDays(1)))
+                    _ = CheckVersion();
+            }
             FocusAction();
             TargetScroll.ScrollToTop();
         };
         Closed += (_, _) =>
         {
             SystemParameters.StaticPropertyChanged -= WindowsPreferencesChanged;
+            closing = true;
+            tray?.Dispose();
+            if (desktop && !system) SaveWindow();
             counter?.Stop();
             Orb.ConfigureMotion(false, true);
         };
@@ -70,7 +99,7 @@ public partial class MainWindow : Window
         RefreshLabel.Text = T("Újraelemzés", "Rescan");
         ResetLabel.Text = T("Alaphelyzet", "Reset");
         ConfirmHeading.Text = T("Végleges törlés?", "Delete permanently?");
-        ConfirmWarning.Text = T("A törölt elemek nem kerülnek a Lomtárba.", "Deleted items will bypass the Recycle Bin.");
+        ConfirmWarning.Text = T("A fájlok nem kerülnek a Lomtárba. A törlés nem vonható vissza.", "These files bypass the Recycle Bin. This cannot be undone.");
         BackButton.Content = T("Vissza", "Go back");
         ConfirmButton.Content = T("Végleges törlés", "Delete permanently");
         NameControl(MinButton, T("Kis méret", "Minimize"));
@@ -81,11 +110,12 @@ public partial class MainWindow : Window
         MotionOption.Content = T("Animációk", "Animations");
         DiscardButton.Content = T("Mégse", "Cancel");
         SaveButton.Content = T("Mentés", "Save");
+        LocalizeOptions();
         UpdateCaption();
         SetPaths(paths);
     }
 
-    private string T(string hu, string en) => hungarian ? hu : en;
+    private string T(string hu, string en) => Words.Get(prefs.Language, hu, en);
     private static Visibility VisibleIf(bool show) => show ? Visibility.Visible : Visibility.Collapsed;
 
     private static void NameControl(FrameworkElement element, string label)
@@ -105,6 +135,7 @@ public partial class MainWindow : Window
     {
         if (batch) return;
         fresh = true;
+        locked.Clear();
         scanPlan = null;
         ReviewView.ItemsSource = null;
         plan = null;
@@ -113,7 +144,7 @@ public partial class MainWindow : Window
         foreach (var row in rows) row.SetOutcome();
         int n = rows.Count(row => row.Selected);
         SetStatus("", n == 0 ? T("Válassz kategóriát", "Select a category") : T("Elemzésre kész", "Ready to scan"),
-            T($"Kijelölt kategóriák  ·  {n} / {rows.Length}", $"{n} of {rows.Length} categories selected"));
+            F("Kijelölt kategóriák  ·  {0} / {1}", "{0} of {1} categories selected", n, rows.Length));
         RefreshControls();
     }
 
@@ -126,12 +157,16 @@ public partial class MainWindow : Window
             return;
         }
         bool select = rows.Any(row => !row.Selected);
+        prefs = prefs with { GentleAge = GentleAge };
+        mode = "Custom";
         SelectRows(_ => select);
     }
 
     private void Reset(object sender, RoutedEventArgs e)
     {
+        if (!system) prefs = prefs with { Selected = null, GentleAge = false };
         SetPaths(false);
+        mode = system ? "Custom" : "Recommended";
         SelectRows(row => row.Target.SelectedByDefault);
         TargetScroll.ScrollToTop();
     }
@@ -177,10 +212,13 @@ public partial class MainWindow : Window
     {
         bool idle = active is null;
         bool preview = Reviewing;
-        TargetHeading.Text = preview ? T("Fájlok áttekintése", "Review files") : T("Kategóriák", "Categories");
+        TargetHeading.Text = preview ? T("Fájlok áttekintése", "Review files") : system ? T("Kategóriák", "Categories") : T("Okos takarítás", "Smart Cleanup");
         TargetScroll.Visibility = VisibleIf(!preview);
         ReviewScroll.Visibility = VisibleIf(preview);
-        ReviewView.IsEnabled = idle;
+        ReviewView.IsEnabled = AppsView.IsEnabled = AppsButton.IsEnabled = GuardButton.IsEnabled = StatsButton.IsEnabled = idle;
+        SmartPanel.Visibility = VisibleIf(!preview && !system);
+        SmartPanel.IsEnabled = idle;
+        RefreshMode();
         bool any = rows.Any(row => row.Selected);
         TargetsView.IsEnabled = SettingsButton.IsEnabled = SystemButton.IsEnabled = SelectButton.IsEnabled = ResetButton.IsEnabled = idle;
         SelectButton.Content = preview ? T("Kategóriák", "Edit categories")
@@ -209,14 +247,19 @@ public partial class MainWindow : Window
     {
         if (active != null || Confirming || !rows.Any(row => row.Selected)) return;
         SelectionChanged();
-        SetPaths(false);
         var targets = rows.Where(row => row.Selected).Select(row => row.Target).ToArray();
         await RunOperation(true, async (token, progress) =>
         {
-            var next = await Task.Run(() => engine.Analyze(targets, token, progress));
+            var (next, protectedEntries) = await Task.Run(() =>
+            {
+                var policy = EffectivePolicy();
+                var analyzed = engine.Analyze(targets, token, progress);
+                return (analyzed, analyzed.ProtectedEntries(policy, DateTime.UtcNow));
+            });
             token.ThrowIfCancellationRequested();
             scanPlan = next;
-            plan = next.ExcludingFiles(excluded);
+            locked.UnionWith(protectedEntries);
+            plan = SelectedPlan(next);
             BindReview();
             ReviewScroll.ScrollToTop();
             return next.Preview;
@@ -229,12 +272,16 @@ public partial class MainWindow : Window
         var targets = plan.Preview.Targets;
         string size = FormatBytes(targets.Sum(t => t.Bytes));
         long count = targets.Sum(t => (long)t.Files);
-        ConfirmInfo.Text = T($"{count:N0} fájl  ·  {size}", $"{FileCount(count)}  ·  {size}");
+        ConfirmTotal.Text = size;
+        ConfirmTotal.ToolTip = $"{targets.Sum(t => t.Bytes):N0} B";
+        ConfirmInfo.Text = F("{0} kijelölve", "{0} selected", FileCount(count));
         long kept = ExcludedCount;
-        if (kept > 0) ConfirmInfo.Text += T($"\n{kept:N0} fájlt kihagysz.", $"\n{FileCount(kept)} will be kept.");
-        if (plan.DirectoryCount > 0)
-            ConfirmInfo.Text += T($"\nA kijelölt {plan.DirectoryCount:N0} almappából csak az üresen maradókat töröljük.",
-                $"\nOnly empty subfolders will be removed (up to {plan.DirectoryCount:N0}).");
+        if (kept > 0) ConfirmInfo.Text += "\n" + F("{0} megmarad.", "{0} will be kept.", FileCount(kept));
+        if (plan.DirectoryCount == 1)
+            ConfirmInfo.Text += "\n" + T("Az almappát csak üresen töröljük.", "The subfolder will only be removed if empty.");
+        else if (plan.DirectoryCount > 1)
+            ConfirmInfo.Text += "\n" + F("Csak az üresen maradó almappákat töröljük (legfeljebb {0:N0}).",
+                "Only empty subfolders will be removed (up to {0:N0}).", plan.DirectoryCount);
         Workspace.IsEnabled = false;
         ConfirmPanel.Visibility = Visibility.Visible;
         if (MotionEnabled)
@@ -252,7 +299,27 @@ public partial class MainWindow : Window
     private async void Clean(object sender, RoutedEventArgs e)
     {
         if (!Confirming || active != null || plan is not { CanClean: true } approved) return;
+        try
+        {
+            // A second instance may have protected more paths while this review was open.
+            var extra = approved.ProtectedEntries(EffectivePolicy(), DateTime.UtcNow);
+            if (extra.Count > 0)
+            {
+                Dismiss(sender, e);
+                locked.UnionWith(extra);
+                BindReview();
+                UpdateFileSelection();
+                return;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Dismiss(sender, e);
+            SetStatus("", T("Ellenőrizd a védelmet", "Check file protection"), error.Message, OrbState.Attention);
+            return;
+        }
         Dismiss(sender, e);
+        StartTrails();
         scanPlan = null;
         ReviewView.ItemsSource = null;
         plan = null;
@@ -276,7 +343,7 @@ public partial class MainWindow : Window
             {
                 string name = rows.First(row => row.Target.Id == value.TargetId).Name;
                 Kicker.Text = $"{value.TargetIndex} / {value.TargetCount}   ·   {name}";
-                StatusDetail.Text = T($"{value.Entries:N0} bejegyzés", $"{value.Entries:N0} entries");
+                StatusDetail.Text = F("{0:N0} bejegyzés", "{0:N0} entries", value.Entries);
             }
         });
 
@@ -293,6 +360,8 @@ public partial class MainWindow : Window
                 logPath = null;
             }
             ShowResult(lastResult, scan);
+            if (!scan && !History.Record(HistoryPath, result))
+                StatusDetail.Text += T(" · A statisztika nem menthető", " · Stats unavailable");
         }
         catch (OperationCanceledException)
         {
@@ -322,8 +391,8 @@ public partial class MainWindow : Window
             int files = scan ? target.Files : target.DeletedFiles;
             long bytes = scan ? target.Bytes : target.DeletedBytes;
             string note = target.Missing ? T("Nincs ilyen mappa", "Folder not found")
-                : scan ? T($"{files:N0} kijelölt fájl", $"{FileCount(files)} selected")
-                : T($"{files:N0} törölt fájl", $"{FileCount(files)} deleted");
+                : scan ? F("{0} kijelölve", "{0} selected", FileCount(files))
+                : F("{0} törölve", "{0} deleted", FileCount(files));
             if (target.Warnings > 0)
             {
                 string reason = target.Issues.Count > 0 ? IssueText(target.Issues[0].Kind) : T("Kihagyva", "Skipped");
@@ -352,16 +421,22 @@ public partial class MainWindow : Window
             : any || result.Canceled ? FormatBytes(total)
             : warnings > 0 ? T("Nem sikerült", "Could not finish")
             : T("Nincs mit törölni", "Nothing to clean");
-        string plural = folders == 1 ? "" : "s";
-        string detail = scan ? T($"{count:N0} fájl  ·  {folders:N0} almappa", $"{FileCount(count)}  ·  {folders:N0} subfolder{plural}")
-            : T($"{count:N0} törölt fájl  ·  {folders:N0} mappa", $"{FileCount(count)} and {folders:N0} folder{plural} removed");
-        if (kept > 0)
-            detail += T($"  ·  {kept:N0} megtartva", $"  ·  {kept:N0} kept");
-        if (warnings > 0)
-            detail += T($"  ·  {warnings:N0} kihagyás vagy hiba", $"  ·  {warnings:N0} skips or errors");
+        string detail = scan ? F("{0}  ·  {1:N0} almappa", "{0}  ·  {1:N0} subfolders", FileCount(count), folders)
+            : F("{0} és {1:N0} mappa törölve", "{0} and {1:N0} folders removed", FileCount(count), folders);
+        if (prefs.Language == "en" && folders == 1)
+            detail = scan ? $"{FileCount(count)}  ·  1 subfolder" : $"{FileCount(count)} and 1 folder removed";
+        if (kept > 0) detail += "  ·  " + F("{0:N0} megtartva", "{0:N0} kept", kept);
+        if (warnings > 0) detail += "  ·  " + F("{0:N0} kihagyás vagy hiba", "{0:N0} skips or errors", warnings);
 
         if (logPath is null)
             detail += T(" · A napló mentése sikertelen.", " · Could not save the log.");
+        if (scan && !any && kept == 0 && warnings == 0 && !Reviewing && logPath != null && !result.Targets.All(t => t.Missing))
+        {
+            title = T("Minden rendben", "All clear");
+            detail = T("Ezekben a kategóriákban most nincs teendőd.", "Nothing to clean in these categories.");
+            state = OrbState.Complete;
+        }
+        Orb.LoadFactor = scan ? Math.Clamp(Math.Log2(1 + total / 1048576d) / 12, 0, 1) : 0;
         SetStatus(caption, title, detail, state, animate);
         if (animate && state is (OrbState.Complete or OrbState.Partial) && total > 0 && MotionEnabled)
             CountUp(total);
@@ -389,7 +464,8 @@ public partial class MainWindow : Window
     private void KeyPressed(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
-        if (SettingsPanel.IsVisible) CloseSettings(sender, e);
+        if (DetailPanel.IsVisible) CloseDetail(sender, e);
+        else if (SettingsPanel.IsVisible) CloseSettings(sender, e);
         else if (Confirming) Dismiss(sender, e);
         else if (active != null) Cancel(sender, e);
         else return;
@@ -404,6 +480,7 @@ public partial class MainWindow : Window
 
     private void UpdateCaption()
     {
+        if (tray != null && WindowState == WindowState.Minimized) Hide();
         bool large = WindowState == WindowState.Maximized;
         Orb.ConfigureMotion(MotionEnabled, WindowState == WindowState.Minimized);
         Frame.Margin = new Thickness(large ? SystemParameters.WindowResizeBorderThickness.Left + 4 : 0);
@@ -421,7 +498,7 @@ public partial class MainWindow : Window
         _ => T("Hozzáférési vagy fájlhiba", "Access or file error")
     };
 
-    private static string FileCount(long count) => count == 1 ? "1 file" : $"{count:N0} files";
+    private string FileCount(long count) => count == 1 ? T("1 fájl", "1 file") : F("{0:N0} fájl", "{0:N0} files", count);
 
     internal static string FormatBytes(long bytes)
     {
@@ -446,7 +523,10 @@ public partial class MainWindow : Window
     private void WindowClosing(object? sender, CancelEventArgs e)
     {
         if (active is null)
+        {
+            if (desktop && !system) prefs = SnapshotPreferences();
             return;
+        }
         e.Cancel = true;
         active.Cancel();
         RefreshControls();

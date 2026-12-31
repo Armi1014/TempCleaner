@@ -16,10 +16,11 @@ public partial class MainWindow
         if (scanPlan == null || !Reviewing) return;
         var previous = ReviewView.Items.OfType<ReviewCategory>().FirstOrDefault(group => group.Expanded);
         var groups = scanPlan.Preview.Targets.Select(target => new ReviewCategory(
-            rows.Single(row => row.Target.Id == target.Id), scanPlan, target.Files, excluded, hungarian, UpdateFileSelection))
+            rows.Single(row => row.Target.Id == target.Id), scanPlan, target.Files, excluded, hungarian, UpdateFileSelection, locked, prefs.Language))
             .ToArray();
         if (previous != null && groups.FirstOrDefault(g => g.Row.Target.Id == previous.Row.Target.Id) is { } current)
         {
+            current.Sort = previous.Sort;
             current.Query = previous.Query;
             current.Expanded = true;
         }
@@ -29,7 +30,7 @@ public partial class MainWindow
     private void UpdateFileSelection()
     {
         if (scanPlan == null || active != null || Confirming) return;
-        plan = scanPlan.ExcludingFiles(excluded);
+        plan = SelectedPlan(scanPlan);
         lastResult = plan.Preview;
         ShowResult(lastResult, scan: true, animate: false);
         RefreshControls();
@@ -47,6 +48,11 @@ public partial class MainWindow
             if (button.IsVisible && group.Expanded)
                 ReviewScroll.ScrollToVerticalOffset(ReviewScroll.VerticalOffset + button.TranslatePoint(default, ReviewScroll).Y);
         }, DispatcherPriority.Loaded);
+    }
+
+    private void SortFiles(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ReviewCategory group }) group.NextSort();
     }
 
     private void ToggleFiles(object sender, RoutedEventArgs e)

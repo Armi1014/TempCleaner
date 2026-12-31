@@ -9,7 +9,7 @@ public enum CleanupIssueKind { Missing, ReparsePoint, Busy, Changed, Error, Over
 
 public sealed record CleanupIssue(CleanupIssueKind Kind, string Path, string Detail);
 public sealed record CleanupProgress(string TargetId, int TargetIndex, int TargetCount, long Entries);
-public readonly record struct PreviewFile(string Path, long Bytes);
+public readonly record struct PreviewFile(string Path, long Bytes, long WrittenFileTime);
 public sealed record TargetResult(string Id, int Files, long Bytes, int DeletedFiles, long DeletedBytes,
     int DeletedDirectories, int Warnings, bool Missing, IReadOnlyList<CleanupIssue> Issues);
 
@@ -33,7 +33,32 @@ public sealed class CleanupPlan
 
     public IEnumerable<PreviewFile> FilesFor(string targetId) =>
         Targets.Where(t => t.Target.Id == targetId).SelectMany(t => t.Files)
-            .Select(entry => new PreviewFile(entry.Path, entry.Snapshot.Length));
+            .Select(entry => new PreviewFile(entry.Path, entry.Snapshot.Length, entry.Snapshot.WrittenFileTime));
+
+    // Resolve protections against the same handle snapshots used to approve deletion.
+    public HashSet<string> ProtectedEntries(ProtectionPolicy policy, DateTime utcNow)
+    {
+        var roots = policy.Paths.Select(Path.TrimEndingDirectorySeparator).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        long cutoff = policy.Days > 0 ? utcNow.AddDays(-policy.Days).ToFileTimeUtc() : long.MaxValue;
+        foreach (var target in Targets)
+        foreach (var entry in target.Files.Concat(target.Folders))
+        {
+            if (policy.Days > 0 && (entry.Snapshot.WrittenFileTime >= cutoff || entry.Snapshot.WrittenFileTime <= 0))
+            {
+                result.Add(entry.Path);
+                continue;
+            }
+            if (roots.Count == 0) continue;
+            for (string? path = entry.Path; path != null; path = Path.GetDirectoryName(path))
+            {
+                if (!roots.Contains(path)) continue;
+                result.Add(entry.Path);
+                break;
+            }
+        }
+        return result;
+    }
 
     // Filtering can only narrow a scan. Keep the original root and entry snapshots for deletion.
     public CleanupPlan ExcludingFiles(IReadOnlySet<string> excluded)
@@ -42,7 +67,7 @@ public sealed class CleanupPlan
         var keptFolders = new HashSet<string>(StringComparer.Ordinal);
         foreach (var target in Targets)
         {
-            foreach (var file in target.Files)
+            foreach (var file in target.Files.Concat(target.Folders))
             {
                 if (!excluded.Contains(file.Path)) continue;
                 string? parent = Path.GetDirectoryName(file.Path);
@@ -64,7 +89,7 @@ public sealed class CleanupPlan
             }
             // Clearing every file in a category also opts out of its empty folders.
             if (target.Files.Count == 0 || copy.Files.Count != 0)
-                copy.Folders.AddRange(target.Folders.Where(folder => !keptFolders.Contains(folder.Path)));
+                copy.Folders.AddRange(target.Folders.Where(folder => !keptFolders.Contains(folder.Path) && !excluded.Contains(folder.Path)));
             filtered.Add(copy);
         }
         if (filtered.All(target => target.Files.Count == 0) && Targets.Any(target => target.Files.Count > 0))

@@ -17,8 +17,13 @@ public partial class MainWindow
     private void OpenSettings(object sender, RoutedEventArgs e)
     {
         if (active != null || Confirming) return;
-        EnglishOption.IsChecked = !hungarian;
-        HungarianOption.IsChecked = hungarian;
+        OptionsScroll.ScrollToTop();
+        var language = prefs.Language switch { "hu" => HungarianOption, "de" => GermanOption, "es" => SpanishOption, _ => EnglishOption };
+        language.IsChecked = true;
+        ThemeOption(prefs.Theme).IsChecked = true;
+        TrayOption.IsChecked = prefs.Tray;
+        UpdatesOption.IsChecked = prefs.Updates;
+        UpdateVersionLabel();
         MotionOption.IsChecked = animations;
         UpdateMotionHint();
         PreferencesError.Visibility = Visibility.Collapsed;
@@ -27,11 +32,12 @@ public partial class MainWindow
         SettingsPanel.Visibility = Visibility.Visible;
         if (MotionEnabled)
             SettingsPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
-        (hungarian ? HungarianOption : EnglishOption).Focus();
+        language.Focus();
     }
 
     private void CloseSettings(object sender, RoutedEventArgs e)
     {
+        ApplyTheme(prefs.Theme);
         SettingsPanel.Visibility = Visibility.Collapsed;
         Workspace.IsEnabled = true;
         SettingsButton.Focus();
@@ -39,11 +45,18 @@ public partial class MainWindow
 
     private void SaveSettings(object sender, RoutedEventArgs e)
     {
-        bool useHungarian = HungarianOption.IsChecked == true;
+        string language = HungarianOption.IsChecked == true ? "hu" : GermanOption.IsChecked == true ? "de"
+            : SpanishOption.IsChecked == true ? "es" : "en";
+        string theme = Themes.Single(t => ThemeOption(t).IsChecked == true);
         bool enableMotion = MotionOption.IsChecked == true;
+        var changed = SnapshotPreferences() with
+        {
+            Language = language, Animations = enableMotion, Theme = theme,
+            Tray = TrayOption.IsChecked == true, Updates = UpdatesOption.IsChecked == true
+        };
         try
         {
-            new AppPreferences(useHungarian ? "hu" : "en", enableMotion).Save(PreferencesPath);
+            changed.Save(PreferencesPath);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -53,13 +66,17 @@ public partial class MainWindow
             return;
         }
 
+        bool translate = prefs.Language != language;
+        bool enableUpdates = !prefs.Updates && changed.Updates;
+        prefs = changed;
         animations = enableMotion;
+        ApplyTheme(theme);
         Orb.ConfigureMotion(MotionEnabled, WindowState == WindowState.Minimized);
-        if (hungarian != useHungarian)
+        if (translate)
         {
-            hungarian = useHungarian;
-            rows = rows.Select(row => new TargetRow(row.Target, hungarian, SelectionChanged, row.Selected)).ToArray();
-            TargetsView.ItemsSource = rows;
+            hungarian = language == "hu";
+            rows = rows.Select(row => new TargetRow(row.Target, hungarian, ManualSelection, row.Selected, language)).ToArray();
+            BindTargets();
             Localize();
             // The approved plan belongs to the scan, not its presentation language.
             if (lastResult != null)
@@ -71,6 +88,11 @@ public partial class MainWindow
             else SelectionChanged();
         }
         CloseSettings(sender, e);
+        if (desktop && !system)
+        {
+            ConfigureTray();
+            if (enableUpdates) _ = CheckVersion();
+        }
     }
 
     private void UpdateMotionHint()

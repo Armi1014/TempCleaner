@@ -6,24 +6,34 @@
 
 See what’s taking up space, uncheck anything you want to keep, and review the total before you delete.
 
-**[↓ Download for Windows x64](https://github.com/Armi1014/TempCleaner/releases/download/v0.9.0/TempCleaner-0.9.0-win-x64.zip)** &nbsp; · &nbsp; [ARM64](https://github.com/Armi1014/TempCleaner/releases/download/v0.9.0/TempCleaner-0.9.0-win-arm64.zip) &nbsp; · &nbsp; [x86](https://github.com/Armi1014/TempCleaner/releases/download/v0.9.0/TempCleaner-0.9.0-win-x86.zip) &nbsp; · &nbsp; [Release notes](https://github.com/Armi1014/TempCleaner/releases/tag/v0.9.0)
+## [↓ Install TempCleaner for Windows x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-Setup-x64.exe)
 
-Portable &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; English & Magyar &nbsp; · &nbsp; MIT licensed
+[Portable x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-win-x64.zip) &nbsp; · &nbsp; [ARM64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-win-arm64.zip) &nbsp; · &nbsp; [x86](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-win-x86.zip) &nbsp; · &nbsp; [Release notes](https://github.com/Armi1014/TempCleaner/releases/tag/v1.0.0)
+
+English &nbsp; · &nbsp; Magyar &nbsp; · &nbsp; Deutsch &nbsp; · &nbsp; Español
+
+Free & open source &nbsp; · &nbsp; No ads &nbsp; · &nbsp; No account required
 
 </div>
 
 ![TempCleaner file review showing a 62 MB project backup unchecked and 358.5 MB selected for cleanup](docs/images/review.png)
+
+## One click to install
+
+On an Intel or AMD x64 PC, run **[TempCleaner Setup](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-Setup-x64.exe)** and click **Install**. It installs for your account, adds a Start menu shortcut and opens the app. No administrator access is required for installation. Close any running copy before upgrading. The binaries are unsigned, so Windows may show an unknown publisher warning. Checksums are on the release page.
+
+Prefer a portable copy? Extract the entire ZIP for your processor and run **TempCleaner.exe**. All packages include the .NET runtime and a CLI.
 
 ## That backup can stay
 
 A video editor leaves a large preview file in your temp folder. Right next to it is an autosave you might still need. With TempCleaner, you can remove one and keep the other.
 
 1. **Start scan** to see how much space each category uses. Scanning leaves the files in place.
-2. **Expand a category** to see the largest files first. Search by name or folder, then hover over a file to see its full path.
+2. **Expand a category** to see the largest files first. Search by name, folder or extension (try `.log`). Click **Size** to switch between size, name and date.
 3. **Uncheck what you want to keep.** The count and size update as you go. When you search, the selection button affects only matching files.
 4. **Clean selected** opens a final review. Go back to make changes or confirm permanent deletion.
 
-Unchecked paths stay excluded through rescans in the same window. Check a file again to include it. Closing the window clears these exclusions.
+An unchecked path stays excluded through rescans until you close the window. To keep it across sessions, click **··· → Always keep this file** or protect its whole folder. **Protection** manages these paths and can also shield files modified in the last 24 hours or seven days. These rules also apply to the CLI. They follow paths, so update them if you move a file.
 
 > [!IMPORTANT]
 > Cleanup bypasses the Recycle Bin. Press **Esc** to dismiss the confirmation or stop a running operation. Files already removed cannot be restored by canceling.
@@ -36,24 +46,34 @@ In this example, TempCleaner found 32 files totaling 420.5 MB. Keeping the 62 MB
 
 The final count includes only successful removals. Files that are locked, replaced or changed since the scan can be skipped. Newly created files stay out of the cleanup plan. The size of removed files can differ from the change in free disk space.
 
-## Get started
+## Pick a starting point
 
-Choose **x64** for most Intel and AMD PCs, **ARM64** for Windows on Arm, or **x86** for 32-bit Windows 10. Extract the entire ZIP and run **`TempCleaner.exe`**. Keep the extracted files together. The .NET runtime is included.
+| Smart Cleanup | What gets selected |
+| --- | --- |
+| **Gentle** | Your temporary folder, protecting the last seven days of changes |
+| **Recommended** | Temporary files and the Windows web cache |
+| **Deep** | All available user categories, including detected app caches |
+| **Custom** | Your own selection, remembered for next time |
+
+Every mode starts with a scan. Hover over a category for a short explanation. Editing Gentle keeps its seven-day limit in your custom selection. **Reset** returns to Recommended and clears your custom categories. Permanent protections stay in place.
 
 | Where | What you can review |
 | --- | --- |
 | Your account | Temporary files, Windows internet cache, Explorer thumbnails, DirectX shaders and Windows error reports |
+| **Apps** | Detected HTTP caches for Chrome, Edge, Brave, Discord, Slack and VS Code |
 | **System cleanup** | Windows temporary files, Windows Update downloads, crash dumps, Delivery Optimization cache and system error reports |
 
-System cleanup opens a separate administrator window with its own selection. User cleanup starts with temporary files and the Windows internet cache selected.
+Close the relevant app first. Only direct files in the recognized `Cache/Cache_Data` folder are targeted. Browser detection covers the default profile only. **System cleanup** opens a separate administrator window with no preselected categories.
+
+**Stats** shows the last 30 days in a chart, the latest 20 runs and totals for up to 1,000 desktop cleanups. Only actual removals count. Clearing history leaves the separate diagnostic logs in place.
 
 <details>
 <summary><strong>Preferences, privacy and logs</strong></summary>
 
-- The desktop app starts in English. For Hungarian, choose **Settings → Language → Magyar → Save**.
-- Turn off movement under **Settings → Animations**. TempCleaner also respects the Windows animation setting.
-- **Show paths** reveals the folders behind the categories. **Reset** restores the starting categories.
-- Preferences are stored in `%LOCALAPPDATA%\TempCleaner\preferences.json`. File exclusions stay in memory.
+- English is the default. Choose a language and one of five themes in **Settings**. The app remembers window size and user categories. Administrator preferences are separate.
+- Animations respect Windows settings. Minimize to the system tray is optional. Its menu can start a scan, open Stats or Settings, or quit. It never starts deletion.
+- Scans and cleanup work offline. The app checks GitHub for new releases on startup once a day by default. You can turn this off or check manually in **Settings**. No scan data is sent. Downloads and installation remain manual.
+- Preferences, protected paths and summary history stay in `%LOCALAPPDATA%\TempCleaner`. Settings and history files remain after uninstall.
 - Scan and cleanup logs are saved in `%LOCALAPPDATA%\TempCleaner\Logs`. A scan log records the original candidates in aggregate. The cleanup log reflects your final selection. Check logs for private paths before sharing them.
 - TempCleaner skips junctions and other reparse points. It blocks the user temp location if it matches or contains another built-in cleanup location or the app’s log folder.
 
@@ -70,7 +90,7 @@ The ZIP also includes `TempCleaner.Cli.exe`. Run these commands from the extract
 .\TempCleaner.Cli.exe --list --system
 ```
 
-The CLI starts its own scan and does not inherit desktop exclusions. Use the desktop app for individual file selection. The following command **permanently deletes** eligible files in the user temp folder.
+The CLI starts its own scan and respects saved Protection rules. It does not inherit temporary checkboxes or Smart Cleanup modes. Use the desktop app for individual file selection. The following command **permanently deletes** eligible files in the user temp folder.
 
 ```powershell
 .\TempCleaner.Cli.exe --clean --yes --targets user-temp
@@ -91,6 +111,8 @@ dotnet run --project .\tests\TempCleaner.Core.Tests -c Release --no-build
 dotnet run --project .\tests\TempCleaner.App.Tests -c Release --no-build
 .\tools\New-PortablePackages.ps1 -OutputPath .\artifacts\packages
 ```
+
+To build the x64 installer alongside the ZIPs, add `-InstallerCompiler 'C:\path\to\ISCC.exe'` to the packaging command. Tested with Inno Setup 6.7.3.
 
 </details>
 

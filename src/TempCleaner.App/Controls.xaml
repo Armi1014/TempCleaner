@@ -4,6 +4,8 @@
     <SolidColorBrush x:Key="Ink" Color="#F7F6FF"/>
     <SolidColorBrush x:Key="Subtle" Color="#AFB0CA"/>
     <SolidColorBrush x:Key="Accent" Color="#B7AAFF"/>
+    <SolidColorBrush x:Key="Soft" Color="#10B7AAFF"/>
+    <SolidColorBrush x:Key="Selected" Color="#493F78"/>
     <SolidColorBrush x:Key="Good" Color="#75EDD2"/>
     <SolidColorBrush x:Key="Warning" Color="#FFCB88"/>
     <SolidColorBrush x:Key="Line" Color="#1CFFFFFF"/>
@@ -74,7 +76,7 @@
         </Setter>
     </Style>
     <Style x:Key="MainAction" TargetType="Button" BasedOn="{StaticResource Action}">
-        <Setter Property="Background" Value="{StaticResource Primary}"/>
+        <Setter Property="Background" Value="{DynamicResource Primary}"/>
         <Setter Property="Foreground" Value="#191433"/>
         <Setter Property="FontSize" Value="16"/>
         <Setter Property="Height" Value="52"/>
@@ -103,16 +105,22 @@
                             <Setter TargetName="Choice" Property="Background" Value="#12FFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Choice" Property="Background" Value="#493F78"/>
+                            <Setter TargetName="Choice" Property="Background" Value="{DynamicResource Selected}"/>
                             <Setter Property="Foreground" Value="{StaticResource Ink}"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Choice" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+    <Style x:Key="Section" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Subtle}"/>
+        <Setter Property="Margin" Value="2,16,0,7"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
     <Style x:Key="MotionSwitch" TargetType="CheckBox">
         <Setter Property="Cursor" Value="Hand"/>
@@ -130,7 +138,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Pill" Property="Background" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource Accent}"/>
                             <Setter TargetName="Knob" Property="Fill" Value="#211B43"/>
                             <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
                         </Trigger>
@@ -157,7 +165,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
                     <Grid Background="Transparent" Margin="0,2">
-                        <Border x:Name="SelectedGlow" CornerRadius="12" Background="#10B7AAFF" Opacity="0"/>
+                        <Border x:Name="SelectedGlow" CornerRadius="12" Background="{DynamicResource Soft}" Opacity="0"/>
                         <local:PointerLight CornerRadius="12"/>
                         <Border x:Name="Surface" CornerRadius="12" Background="Transparent"
                                 Padding="12,9" BorderThickness="1.5" MinHeight="70">
@@ -184,7 +192,7 @@
                                            Text="{Binding Size}" Foreground="{StaticResource Ink}" Margin="0,0,12,0"/>
                                 <Grid Grid.Column="3" Width="21" Height="21">
                                     <Border x:Name="Box" CornerRadius="6" BorderThickness="1.5" BorderBrush="#666882"/>
-                                    <Border x:Name="Mark" Background="{StaticResource Accent}" CornerRadius="6"
+                                    <Border x:Name="Mark" Background="{DynamicResource Accent}" CornerRadius="6"
                                             Opacity="0" RenderTransformOrigin=".5,.5">
                                         <Path Data="{StaticResource Check}" Width="12" Height="10"
                                               Stroke="#171330" StrokeThickness="2" Stretch="Fill"
@@ -201,10 +209,10 @@
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Surface" Property="Background" Value="#08FFFFFF"/>
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                         <DataTrigger Binding="{Binding HasWarnings}" Value="True">
                             <Setter TargetName="Note" Property="Foreground" Value="{StaticResource Warning}"/>
@@ -227,7 +235,7 @@
                             <DockPanel>
                                 <Grid DockPanel.Dock="Left" Width="18" Height="18" Margin="0,0,12,0">
                                     <Border CornerRadius="5" BorderThickness="1.5" BorderBrush="#777895"/>
-                                    <Border x:Name="Mark" Background="{StaticResource Accent}" CornerRadius="5"
+                                    <Border x:Name="Mark" Background="{DynamicResource Accent}" CornerRadius="5"
                                             Opacity="0" RenderTransformOrigin=".5,.5">
                                         <Path Data="{StaticResource Check}" Width="11" Height="9" Stroke="#171330"
                                               StrokeThickness="2" Stretch="Fill" StrokeLineJoin="Round"
@@ -253,7 +261,7 @@
                             <Setter TargetName="Surface" Property="Background" Value="#0EFFFFFF"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

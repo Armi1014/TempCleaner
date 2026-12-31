@@ -66,6 +66,8 @@ try
     {
         var engine = new CleanupEngine();
         CleanupPlan plan = engine.Analyze(selected, cancellation.Token);
+        var protections = ProtectionPolicy.Load(ProtectionPolicy.FilePath);
+        plan = plan.ExcludingFiles(plan.ProtectedEntries(protections, DateTime.UtcNow));
         CleanupResult result = clean ? engine.Clean(plan, cancellation.Token) : plan.Preview;
         if (json)
             Console.WriteLine(JsonSerializer.Serialize(result));

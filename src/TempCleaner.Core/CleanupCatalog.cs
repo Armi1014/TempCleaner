@@ -43,13 +43,31 @@ public static class CleanupCatalog
             new("user-wer-archive", "Archived user error reports", "Archivált felhasználói hibajelentések", Path.Combine(local, @"Microsoft\Windows\WER\ReportArchive"))
         ];
 
+        var apps = ApplicationCaches(local, KnownFolder(Environment.SpecialFolder.ApplicationData));
+
         // TEMP/TMP is configurable. Even unselected targets must retain their own rules.
         var temp = new CleanupTarget("user-temp", "Temporary files", "Ideiglenes fájlok", Path.GetTempPath(), true)
         {
-            ReservedRoots = caches.Concat(systemTargets).Select(target => target.Path)
-                .Append(CleanupLog.DirectoryPath).ToArray()
+            ReservedRoots = caches.Concat(systemTargets).Concat(apps).Select(target => target.Path)
+                .Append(CleanupLog.DirectoryPath).Append(Path.GetDirectoryName(CleanupLog.DirectoryPath)!).ToArray()
         };
-        return [temp, .. caches];
+        return [temp, .. caches, .. apps.Where(app => Directory.Exists(app.Path))];
+    }
+
+    // Only the flat HTTP cache. Never descend into profiles, storage or session folders.
+    internal static CleanupTarget[] ApplicationCaches(string local, string roaming)
+    {
+        static CleanupTarget Cache(string id, string name, string root, string profile) =>
+            new("app-" + id, name, name, Path.Combine(root, profile, "Cache", "Cache_Data"), Pattern: "*");
+        return
+        [
+            Cache("chrome", "Google Chrome", local, @"Google\Chrome\User Data\Default"),
+            Cache("edge", "Microsoft Edge", local, @"Microsoft\Edge\User Data\Default"),
+            Cache("brave", "Brave", local, @"BraveSoftware\Brave-Browser\User Data\Default"),
+            Cache("discord", "Discord", roaming, "discord"),
+            Cache("vscode", "Visual Studio Code", roaming, "Code"),
+            Cache("slack", "Slack", roaming, "Slack")
+        ];
     }
 
     internal static string KnownFolder(Environment.SpecialFolder folder)

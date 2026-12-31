@@ -2,10 +2,12 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>TempCleaner</AssemblyName>
+    <ApplicationIcon>TempCleaner.ico</ApplicationIcon>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <ProjectReference Include="../TempCleaner.Core/TempCleaner.Core.csproj" />
     <InternalsVisibleTo Include="TempCleaner.App.Tests" />
   </ItemGroup>

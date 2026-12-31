@@ -8,7 +8,9 @@ public partial class App : Application
     {
         base.OnStartup(e);
         bool system = e.Args.SequenceEqual(["--system"]);
-        var preferences = AppPreferences.Load(AppPreferences.FilePath);
+        string path = AppPreferences.FilePath;
+        string systemPath = System.IO.Path.ChangeExtension(path, "system.json");
+        var preferences = AppPreferences.Load(system && System.IO.File.Exists(systemPath) ? systemPath : path);
         bool hungarian = preferences.Language == "hu";
         try
         {
@@ -19,7 +21,7 @@ public partial class App : Application
                     ? "A rendszerkarbantartáshoz rendszergazdai jóváhagyás szükséges."
                     : "System cleanup requires administrator approval.");
 
-            MainWindow = new MainWindow(system, hungarian, preferences.Animations);
+            MainWindow = new MainWindow(system, hungarian, preferences.Animations, preferences) { PreferencesPath = system ? systemPath : path };
             MainWindow.Show();
         }
         catch (Exception error) when (error is ArgumentException or System.IO.IOException or UnauthorizedAccessException)

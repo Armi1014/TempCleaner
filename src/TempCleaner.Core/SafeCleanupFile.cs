@@ -27,6 +27,7 @@ namespace TempCleaner
             internal Snapshot(FileInformation information) { info = information; }
             public FileAttributes Attributes { get { return (FileAttributes)info.Attributes; } }
             public bool IsDirectory { get { return (Attributes & FileAttributes.Directory) != 0; } }
+            public long WrittenFileTime { get { return info.Written; } }
             public long Length { get { return ((long)info.SizeHigh << 32) | info.SizeLow; } }
 
             public bool Matches(Snapshot other)

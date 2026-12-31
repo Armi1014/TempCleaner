@@ -141,7 +141,8 @@ File.WriteAllText(keep, "keep");
 File.WriteAllText(remove, "delete");
 var original = engine.Analyze([Target(reviewRoot)]);
 Check(original.FilesFor("fixture").OrderBy(file => file.Bytes).SequenceEqual(
-    new[] { new PreviewFile(keep, 4), new PreviewFile(remove, 6) }), "Review distinguishes identical names by full path.");
+    new[] { new PreviewFile(keep, 4, File.GetLastWriteTimeUtc(keep).ToFileTimeUtc()),
+        new PreviewFile(remove, 6, File.GetLastWriteTimeUtc(remove).ToFileTimeUtc()) }), "Review distinguishes identical names by full path.");
 var none = original.ExcludingFiles(new HashSet<string> { keep, remove });
 Check(!none.CanClean && none.DirectoryCount == 0 && none.Preview.Targets[0] is { Files: 0, Bytes: 0 },
     "Deselecting every file prevents folder cleanup.");
@@ -159,6 +160,39 @@ File.WriteAllText(Path.Combine(reviewRoot, "new.tmp"), "new");
 var guarded = engine.Clean(stale.ExcludingFiles(new HashSet<string> { keep }));
 Check(guarded.ExitCode == 1 && File.Exists(edited) && File.Exists(keep) && File.Exists(Path.Combine(reviewRoot, "new.tmp")),
     "Editing a selection never refreshes snapshots or includes later arrivals.");
+
+string policyFile = Path.Combine(fixtureRoot.Path, "protection.json");
+var policy = new ProtectionPolicy(1, [keepDir.ToUpperInvariant()]);
+policy.Save(policyFile, ProtectionPolicy.Load(policyFile));
+File.SetLastWriteTimeUtc(edited, DateTime.UtcNow.AddDays(-3));
+File.SetLastWriteTimeUtc(keep, DateTime.UtcNow.AddDays(-5));
+var withPolicy = engine.Analyze([Target(reviewRoot)]);
+var protectedSet = withPolicy.ProtectedEntries(ProtectionPolicy.Load(policyFile), DateTime.UtcNow);
+var effective = withPolicy.ExcludingFiles(protectedSet);
+Check(effective.FilesFor("fixture").Single().Path == edited && engine.Clean(effective).ExitCode == 0 &&
+    File.Exists(keep) && File.Exists(Path.Combine(reviewRoot, "new.tmp")), "Protected subtrees and recent files survive cleanup.");
+bool rejected = false;
+try { policy.Save(policyFile, new(0, [])); }
+catch (IOException) { rejected = true; }
+Check(rejected, "A stale editor cannot overwrite newer protections.");
+File.WriteAllText(policyFile, "{}");
+rejected = false;
+try { ProtectionPolicy.Load(policyFile); }
+catch (IOException) { rejected = true; }
+Check(rejected, "Unreadable protection settings fail closed.");
+foreach (var app in CleanupCatalog.ApplicationCaches(fixtureRoot.Path, fixtureRoot.Path))
+{
+    Directory.CreateDirectory(app.Path);
+    string cookie = Path.GetFullPath(Path.Combine(app.Path, "..", "..", "Cookies"));
+    string nested = Path.Combine(Directory.CreateDirectory(Path.Combine(app.Path, "nested")).FullName, "session");
+    File.WriteAllText(cookie, "cookie");
+    File.WriteAllText(nested, "session");
+    File.WriteAllText(Path.Combine(app.Path, "cache"), "data");
+    var cache = engine.Analyze([app]);
+    Check(!app.SelectedByDefault && cache.DirectoryCount == 0 && cache.FilesFor(app.Id).Count() == 1 &&
+        engine.Clean(cache).Targets[0].DeletedFiles == 1 && File.Exists(cookie) && File.Exists(nested),
+        $"{app.Id} touches only direct cache files.");
+}
 
 static CleanupTarget Target(string path) => new("fixture", "Fixture", "Próba", path);
 

@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$OutputPath,
+    [string]$InstallerCompiler,
     [ValidateSet('win-x64', 'win-arm64', 'win-x86')]
     [string[]]$Runtime = @('win-x64', 'win-arm64', 'win-x86')
 )
@@ -66,6 +67,13 @@ try {
         $images = New-Item -ItemType Directory -Path (Join-Path $app 'docs/images') -Force
         Copy-Item -LiteralPath 'docs/images/review.png', 'docs/images/complete.png' -Destination $images.FullName
         Copy-RuntimeNotices $app
+        if ($InstallerCompiler -and $rid -eq 'win-x64') {
+            $setup = Join-Path $destination.FullName "TempCleaner-$version-Setup-x64.exe"
+            if (Test-Path -LiteralPath $setup) { throw "Installer already exists: $setup" }
+            & $InstallerCompiler /Qp "/DProductVersion=$version" "/DPackageDir=$app" "/O$($destination.FullName)" (Join-Path $PSScriptRoot 'TempCleaner.iss')
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup)) { throw "Installer compilation failed." }
+            Get-Item -LiteralPath $setup
+        }
         Save-Package $app ("TempCleaner-{0}-{1}.zip" -f $version, $rid)
     }
 }

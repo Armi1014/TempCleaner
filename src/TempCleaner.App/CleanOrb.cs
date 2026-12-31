@@ -31,6 +31,19 @@ public sealed class CleanOrb : FrameworkElement
     private bool Caution => state is OrbState.Attention or OrbState.Canceled;
     private static readonly Geometry Spark = Geometry.Parse("M0,-1 C.14,-.27 .27,-.14 1,0 C.27,.14 .14,.27 0,1 C-.14,.27 -.27,.14 -1,0 C-.27,-.14 -.14,-.27 0,-1 Z");
 
+    internal double LoadFactor { get; set; }
+    private Brush glass = Violet, halo = VioletGlow, edge = Rim, accent = PinkLight, wave = Ribbon;
+
+    internal void Palette(bool original, string body, string tint)
+    {
+        glass = original ? Violet : Linear(1, (0, "#18192F"), (.5, body), (1, "#10182E"));
+        halo = original ? VioletGlow : Glow("#82" + body[1..]);
+        edge = original ? Rim : Linear(.85, (0, "#FFFFFF"), (.4, tint), (.74, "#FFFFFF"), (1, body));
+        accent = original ? PinkLight : Glow(tint, .14, .72, .39);
+        wave = original ? Ribbon : Linear(.3, (0, "#95" + body[1..]), (.65, "#66" + tint[1..]), (1, tint));
+        InvalidateVisual();
+    }
+
     public CleanOrb()
     {
         timer.Tick += (_, _) => Advance();
@@ -205,13 +218,20 @@ public sealed class CleanOrb : FrameworkElement
         double enter = 1 - Math.Pow(1 - t, 5);
         double phase = Busy ? time * 3 : enter * 2;
         double pulse = Busy ? Math.Sin(phase) * .025 : (Done ? .14 : .055) * Math.Exp(-6 * t) * Math.Sin(16 * t);
-        dc.DrawEllipse(Done ? GreenGlow : VioletGlow, null, default, 202, 180);
+        dc.DrawEllipse(Done ? GreenGlow : halo, null, default, 202, 180);
         DrawDust(dc, phase);
-        if (Done && t < 1) Celebrate(dc, t);
+        if (state == OrbState.Complete && t < 1) Celebrate(dc, t);
         dc.PushTransform(new ScaleTransform(1 + pulse, 1 + pulse));
         var sphere = new EllipseGeometry(default, 108, 108);
         dc.PushClip(sphere);
-        dc.DrawGeometry(Violet, null, sphere);
+        dc.DrawGeometry(glass, null, sphere);
+        if (state is OrbState.Preview or OrbState.Cleaning)
+        {
+            double level = LoadFactor * (state == OrbState.Cleaning ? 1 - enter : 1);
+            dc.PushOpacity(.48 * level);
+            dc.DrawEllipse(Amber, null, new Point(0, 157 - 91 * level), 133, 104);
+            dc.Pop();
+        }
         if (Done)
         {
             dc.PushOpacity(enter);
@@ -220,12 +240,12 @@ public sealed class CleanOrb : FrameworkElement
         }
         dc.DrawEllipse(Done ? MintLight : VioletLight, null, default, 109, 109);
         dc.DrawEllipse(BlueLight, null, default, 109, 109);
-        dc.DrawEllipse(Done ? GreenLight : PinkLight, null, default, 109, 109);
+        dc.DrawEllipse(Done ? GreenLight : accent, null, default, 109, 109);
         double drift = 18 * Math.Sin(phase);
         dc.PushTransform(tilt);
-        Band(dc, Done ? Mint : Ribbon, -35, 75 + drift, -64, 15, 50, drift);
+        Band(dc, Done ? Mint : wave, -35, 75 + drift, -64, 15, 50, drift);
         Band(dc, Done ? Mint : Surf, 22, -40, 100 - drift, -22, 68, -drift);
-        Band(dc, Done ? Mint : Ribbon, 37, 132, 30 + drift, -38, 28, drift);
+        Band(dc, Done ? Mint : wave, 37, 132, 30 + drift, -38, 28, drift);
         dc.Pop();
         dc.PushTransform(reflectionOffset);
         dc.DrawGeometry(Reflection, null, Gloss);
@@ -233,7 +253,7 @@ public sealed class CleanOrb : FrameworkElement
         dc.DrawEllipse(Highlight, null, default, 109, 109);
         dc.Pop();
         dc.Pop();
-        dc.DrawGeometry(null, new Pen(Rim, 2.2), sphere);
+        dc.DrawGeometry(null, new Pen(edge, 2.2), sphere);
         dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(58,230,220,255)), 5), default, 104, 104);
         if (Busy)
         {

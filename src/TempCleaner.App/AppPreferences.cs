@@ -5,6 +5,19 @@ namespace TempCleaner;
 
 internal sealed record AppPreferences(string Language = "en", bool Animations = true)
 {
+    public string Theme { get; init; } = "Nebula";
+    public bool GentleAge { get; init; }
+    public bool Tray { get; init; }
+    public bool Updates { get; init; } = true;
+    public bool ShowPaths { get; init; }
+    public string Mode { get; init; } = "Recommended";
+    public string[]? Selected { get; init; }
+    public double Width { get; init; }
+    public double Height { get; init; }
+    public bool Maximized { get; init; }
+    public DateTime LastCheck { get; init; }
+    public string? Available { get; init; }
+
     internal static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
             Environment.SpecialFolderOption.DoNotVerify), "TempCleaner", "preferences.json");
@@ -14,8 +27,12 @@ internal sealed record AppPreferences(string Language = "en", bool Animations = 
         try
         {
             using var file = File.OpenRead(path);
-            if (file.Length <= 4096 && JsonSerializer.Deserialize<AppPreferences>(file) is { Language: "hu" or "en" } prefs)
-                return prefs;
+            if (file.Length <= 4096 && JsonSerializer.Deserialize<AppPreferences>(file) is { Language: "hu" or "en" or "es" or "de" } prefs)
+                return prefs with
+                {
+                    Theme = prefs.Theme is "Ocean" or "Aurora" or "Sunset" or "Obsidian" ? prefs.Theme : "Nebula",
+                    Mode = prefs.Mode is "Gentle" or "Deep" or "Custom" ? prefs.Mode : "Recommended"
+                };
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {

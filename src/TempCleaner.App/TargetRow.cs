@@ -11,15 +11,15 @@ internal sealed class TargetRow : INotifyPropertyChanged
     private string issues = "";
     private bool paths;
 
-    public TargetRow(CleanupTarget target, bool hu, Action changed, bool? initialSelection = null)
+    public TargetRow(CleanupTarget target, bool hu, Action changed, bool? initialSelection = null, string language = "en")
     {
         Target = target;
         this.changed = changed;
         selected = initialSelection ?? target.SelectedByDefault;
-        string T(string h, string e) => hu ? h : e;
+        string T(string h, string e) => Words.Get(hu ? "hu" : language, h, e);
         (Name, description, Color, Symbol) = target.Id switch
         {
-            "user-temp" or "system-temp" => (hu ? target.Hungarian : target.English,
+            "user-temp" or "system-temp" => (T(target.Hungarian, target.English),
                 T("Alkalmazások átmeneti adatai", "Temporary data left by applications"),
                 "#B39AFF", "M3,7 V5 Q3,3 5,3 H10 L13,6 H20 Q22,6 22,8 V18 Q22,20 20,20 H5 Q3,20 3,18 Z M3,10 H22"),
             "internet-cache" => (T("Internetes gyorsítótár", "Internet cache"),
@@ -37,7 +37,7 @@ internal sealed class TargetRow : INotifyPropertyChanged
             "user-wer-archive" or "system-wer-archive" => (T("Archivált hibajelentések", "Archived error reports"),
                 T("Korábbi hibák mentett adatai", "Saved diagnostics from earlier errors"),
                 "#98A8FF", "M2,3 H22 V8 H2 Z M4,8 V21 H20 V8 M9,12 H15"),
-            "update-cache" => (hu ? target.Hungarian : target.English,
+            "update-cache" => (T(target.Hungarian, target.English),
                 T("A frissítések letöltött fájljai", "Downloaded Windows update files"),
                 "#78C6FF", "M12,2 V16 M6,10 L12,16 18,10 M3,16 V21 H21 V16"),
             "minidumps" => (T("Összeomlási mentések", "Crash dumps"),
@@ -46,9 +46,29 @@ internal sealed class TargetRow : INotifyPropertyChanged
             "delivery-cache" => (T("Frissítések megosztása", "Delivery Optimization"),
                 T("Más gépekkel megosztható frissítési adatok", "Update data cached for sharing"),
                 "#6CDEC6", "M2,8 H21 L16,3 M22,16 H3 L8,21"),
-            _ => (hu ? target.Hungarian : target.English, target.Path, "#B39AFF", "M2,2 H22 V22 H2 Z")
+            _ when target.Id.StartsWith("app-") => (target.English,
+                T("Webes gyorsítótár · Előbb zárd be az alkalmazást", "Web cache · Close the app first"),
+                target.Id switch
+                {
+                    "app-chrome" => "#FFBC6C", "app-edge" => "#64DACF", "app-vscode" => "#73BDFF",
+                    "app-brave" => "#FF917B", "app-discord" => "#99A1FF", _ => "#ED9EC3"
+                },
+                "M4,3 H20 Q22,3 22,5 V19 Q22,21 20,21 H4 Q2,21 2,19 V5 Q2,3 4,3 Z M2,9 H22 M6,6 H7 M10,6 H11 M8,15 H16"),
+            _ => (T(target.Hungarian, target.English), target.Path, "#B39AFF", "M2,2 H22 V22 H2 Z")
+        };
+        Help = target.Id switch
+        {
+            "shader-cache" => T("Az első játékindításkor akadozhat a kép.", "Games may stutter while shaders rebuild."),
+            "thumbnails" => T("Az Intéző újra létrehozza az előnézeteket.", "Explorer will rebuild previews."),
+            "user-temp" or "system-temp" => T("Zárd be a futó programokat. Ellenőrizd az automatikus mentéseket.", "Close open apps and check for autosaves."),
+            "update-cache" or "delivery-cache" => T("Új letöltésre lehet szükség. Frissítés közben hagyd ki.", "May require another download. Skip while updating."),
+            "internet-cache" => T("Az oldalak első betöltése lassabb lehet.", "Pages may load more slowly at first."),
+            _ when target.Id.StartsWith("app-") => T("Csak webes gyorsítótár. A bejelentkezéseket nem érinti.", "Only cached web resources. Sign-ins are outside this folder."),
+            _ => T("Hibakereséshez még szükség lehet rá.", "Keep if you are troubleshooting a crash.")
         };
     }
+
+    public string Help { get; }
 
     public CleanupTarget Target { get; }
     public string Name { get; }
@@ -56,7 +76,7 @@ internal sealed class TargetRow : INotifyPropertyChanged
     public string Color { get; }
     public string Size { get; private set; } = "";
     public string Subtitle => paths ? Target.Path : outcome.Length > 0 ? outcome : description;
-    public string Details => string.Join(Environment.NewLine, new[] { Target.Path, outcome, issues }.Where(s => s.Length > 0));
+    public string Details => string.Join(Environment.NewLine, new[] { Help, Target.Path, outcome, issues }.Where(s => s.Length > 0));
     public bool HasWarnings { get; private set; }
     public bool Selected
     {
