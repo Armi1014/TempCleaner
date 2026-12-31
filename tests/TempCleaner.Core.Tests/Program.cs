@@ -73,6 +73,24 @@ string thumbnail = Path.Combine(thumbnails, "thumbcache_1.db");
 string other = Path.Combine(thumbnails, "other.db");
 File.WriteAllText(thumbnail, "thumbnail");
 File.WriteAllText(other, "unrelated");
+var userTargets = CleanupCatalog.GetTargets(system: false);
+var temp = userTargets.Single(target => target.Id == "user-temp");
+Check(userTargets.Where(target => target != temp).Concat(CleanupCatalog.GetTargets(system: true))
+        .All(target => temp.ReservedRoots.Contains(target.Path)) && temp.ReservedRoots.Contains(CleanupLog.DirectoryPath),
+    "User temp reserves all other targets and logs, including unselected targets.");
+var conflicting = temp with { Path = thumbnails + "\\", ReservedRoots = [thumbnails.ToUpperInvariant()] };
+var blocked = engine.Analyze([conflicting]);
+Check(!blocked.CanClean && blocked.Preview.ExitCode == 1 &&
+    blocked.Preview.Targets[0].Issues.Single().Kind == CleanupIssueKind.OverlappingRoot,
+    "A temp root matching an unselected cache is blocked regardless of casing and trailing separator.");
+Check(!engine.Analyze([conflicting with { Path = fixtureRoot.Path }]).CanClean,
+    "A temp root containing a reserved target is blocked.");
+Check(engine.Analyze([conflicting with { ReservedRoots = [thumbnails + "-old"] }]).Preview.Targets[0].Files == 2,
+    "A shared name prefix is not a folder overlap.");
+var filtered = userTargets.Single(target => target.Id == "thumbnails") with { Path = thumbnails };
+var combined = engine.Analyze([conflicting, filtered]);
+Check(combined.Preview.ExitCode == 2 && combined.Preview.Targets[0].Files == 0 &&
+    combined.Preview.Targets[1].Files == 1, "A blocked temp target cannot bypass the thumbnail filter.");
 CleanupPlan thumbs = engine.Analyze([Target(thumbnails) with { Pattern = "thumbcache*.db" }]);
 Check(thumbs.Preview.Targets[0].Files == 1, "Only the selected thumbnail filename pattern is included.");
 using (var canceled = new CancellationTokenSource())
@@ -91,6 +109,9 @@ using (var canceled = new CancellationTokenSource())
 }
 Check(engine.Clean(thumbs).ExitCode == 0 && !File.Exists(thumbnail) && File.Exists(other),
     "Thumbnail cleanup preserves unrelated files.");
+File.WriteAllText(thumbnail, "thumbnail");
+Check(engine.Clean(engine.Analyze([filtered, conflicting])).ExitCode == 2 && !File.Exists(thumbnail) && File.Exists(other),
+    "Explicit thumbnail cleanup preserves unrelated files with overlapping temp selected last.");
 
 string missing = Path.Combine(fixtureRoot.Path, "absent");
 Check(engine.Analyze([Target(missing)]).Preview.Targets[0].Missing, "Absent optional targets are reported.");

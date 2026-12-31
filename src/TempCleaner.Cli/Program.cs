@@ -71,9 +71,13 @@ try
             Console.WriteLine(JsonSerializer.Serialize(result));
         else
             foreach (TargetResult target in result.Targets)
+            {
                 Console.WriteLine($"{target.Id}: {target.Files} files, {target.Bytes:N0} bytes estimated, " +
                     $"{target.DeletedFiles} files and {target.DeletedBytes:N0} bytes removed, " +
                     $"{target.Warnings} warnings{(target.Missing ? " (folder absent)" : "")}");
+                foreach (var issue in target.Issues.Where(issue => issue.Kind == CleanupIssueKind.OverlappingRoot))
+                    Console.Error.WriteLine($"{target.Id}: {issue.Detail}");
+            }
 
         try
         {

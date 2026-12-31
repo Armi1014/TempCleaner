@@ -505,6 +505,7 @@ function Get-TargetDescriptors {
     return @(
         [pscustomobject]@{
             Path              = $env:TEMP
+            IsUserTemp        = $true
             Desc              = 'User Temp Files'
             RequiresAdmin     = $false
             OptionalSettingKey = $null
@@ -583,12 +584,21 @@ function Get-TargetDescriptors {
     )
 }
 
+function Get-ThumbnailCachePath {
+    return "$env:LOCALAPPDATA\Microsoft\Windows\Explorer"
+}
+
 function Get-RunTargets {
     param(
         [Parameter(Mandatory)][pscustomobject]$Options
     )
 
-    $targets = foreach ($descriptor in Get-TargetDescriptors) {
+    $descriptors = Get-TargetDescriptors
+    # Reserve other targets before filtering by preset, preferences or elevation.
+    $reserved = @($descriptors | Where-Object { -not $_.IsUserTemp } | ForEach-Object { $_.Path })
+    $reserved += Get-ThumbnailCachePath
+    $reserved += "$env:LOCALAPPDATA\TempCleaner\Logs"
+    $targets = foreach ($descriptor in $descriptors) {
         if ($descriptor.Presets -notcontains $Options.Preset) {
             continue
         }
@@ -604,6 +614,7 @@ function Get-RunTargets {
             Desc          = $descriptor.Desc
             RequiresAdmin = [bool]$descriptor.RequiresAdmin
             IsOptional    = [bool]$descriptor.OptionalSettingKey
+            ReservedRoots = if ($descriptor.IsUserTemp) { $reserved }
         }
     }
 
@@ -641,7 +652,8 @@ function Resolve-NormalizedPath {
 function Get-PathSafetyIssue {
     param(
         [Parameter(Mandatory)][string]$Path,
-        [string[]]$AllowedRoots
+        [string[]]$AllowedRoots,
+        [string[]]$ReservedRoots
     )
 
     $trimmedPath = $Path.Trim().Trim('"')
@@ -665,13 +677,21 @@ function Get-PathSafetyIssue {
 
     $protectedFolders = @($script:AppRoot)
     foreach ($folder in @('Windows', 'ProgramFiles', 'ProgramFilesX86', 'UserProfile',
-            'LocalApplicationData', 'CommonApplicationData', 'DesktopDirectory', 'MyDocuments')) {
+            'LocalApplicationData', 'ApplicationData', 'CommonApplicationData', 'DesktopDirectory', 'MyDocuments')) {
         $protectedFolders += [Environment]::GetFolderPath($folder)
     }
     foreach ($protected in $protectedFolders) {
         if ($protected -and ($protected -ieq $normalized -or
                 $protected.StartsWith(($normalized + '\'), [StringComparison]::OrdinalIgnoreCase))) {
             return 'Protected directory blocked'
+        }
+    }
+
+    foreach ($reserved in $ReservedRoots) {
+        $other = Resolve-NormalizedPath -Path $reserved
+        if (-not $other -or $other -ieq $normalized -or
+                $other.StartsWith(($normalized + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+            return 'Temporary folder conflicts with a reserved cleanup or log folder'
         }
     }
 
@@ -1412,7 +1432,8 @@ function Invoke-FolderScan {
         [string[]]$IncludePatterns,
         [switch]$NoRecurse,
         [switch]$SkipDirectoryDeletion,
-        [string[]]$AllowedRoots = @($script:AllowedCleanupRoots)
+        [string[]]$AllowedRoots = @($script:AllowedCleanupRoots),
+        [string[]]$ReservedRoots
     )
 
     $scan = New-FolderScanResult -Description $Description -Path $Path
@@ -1437,7 +1458,7 @@ function Invoke-FolderScan {
         return $scan
     }
 
-    $pathSafetyIssue = Get-PathSafetyIssue -Path $Path -AllowedRoots $AllowedRoots
+    $pathSafetyIssue = Get-PathSafetyIssue -Path $Path -AllowedRoots $AllowedRoots -ReservedRoots $ReservedRoots
     if ($pathSafetyIssue) {
         Write-Ui "Skipping $Description (dangerous path: $Path)." -Color Red -VerboseOnly
         Write-Log "${Description}: Skipped unsafe path '$Path' ($pathSafetyIssue)."
@@ -1842,7 +1863,7 @@ function Invoke-TempCleaner {
     $script:IsSilent = $options.Silent
 
     $targets = Get-RunTargets -Options $options
-    $thumbnailCachePath = "$env:LOCALAPPDATA\Microsoft\Windows\Explorer"
+    $thumbnailCachePath = Get-ThumbnailCachePath
     $script:AllowedCleanupRoots = @($targets | ForEach-Object { $_.Path })
 
     $isAdmin = Test-IsAdministrator
@@ -1929,7 +1950,7 @@ function Invoke-TempCleaner {
             $scans.Add($skipScan) | Out-Null
             continue
         }
-        $scan = Invoke-FolderScan -Path $t.Path -Description $t.Desc -Simulate:$options.WhatIf -DetailedLog:$options.DetailedLog -DetailedLogLimit $options.DetailedLogLimit -SilentMode:$options.Silent -AllowedRoots $script:AllowedCleanupRoots
+        $scan = Invoke-FolderScan -Path $t.Path -Description $t.Desc -Simulate:$options.WhatIf -DetailedLog:$options.DetailedLog -DetailedLogLimit $options.DetailedLogLimit -SilentMode:$options.Silent -AllowedRoots $script:AllowedCleanupRoots -ReservedRoots $t.ReservedRoots
         $scans.Add($scan) | Out-Null
     }
 

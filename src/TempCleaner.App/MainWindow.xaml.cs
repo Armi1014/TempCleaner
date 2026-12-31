@@ -195,6 +195,7 @@ public partial class MainWindow : Window
         CleanupIssueKind.ReparsePoint => T("Átirányítás", "Redirect"),
         CleanupIssueKind.Busy => T("Zárolt", "Locked"),
         CleanupIssueKind.Changed => T("Megváltozott", "Changed"),
+        CleanupIssueKind.OverlappingRoot => T("Átfedés egy védett mappával", "Overlaps a reserved folder"),
         _ => T("Hozzáférési vagy fájlhiba", "Access or file error")
     };
 

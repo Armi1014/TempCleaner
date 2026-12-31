@@ -5,7 +5,7 @@ using System.IO.Enumeration;
 
 namespace TempCleaner;
 
-public enum CleanupIssueKind { Missing, ReparsePoint, Busy, Changed, Error }
+public enum CleanupIssueKind { Missing, ReparsePoint, Busy, Changed, Error, OverlappingRoot }
 
 public sealed record CleanupIssue(CleanupIssueKind Kind, string Path, string Detail);
 public sealed record CleanupProgress(string TargetId, int TargetIndex, int TargetCount, long Entries);
@@ -99,6 +99,13 @@ public sealed class CleanupEngine
         if (!TryNormalizeTarget(path, out string root))
         {
             target.AddIssue(new(CleanupIssueKind.Error, path, "The cleanup root is invalid or too broad."));
+            return;
+        }
+
+        if (target.Target.ReservedRoots.Any(reserved => IsSameOrParent(root, reserved)))
+        {
+            target.AddIssue(new(CleanupIssueKind.OverlappingRoot, path,
+                "The temporary folder contains or matches a reserved cleanup or log folder."));
             return;
         }
 
@@ -241,6 +248,8 @@ public sealed class CleanupEngine
             string[] protectedFolders =
             [
                 CleanupCatalog.KnownFolder(Environment.SpecialFolder.Windows),
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.ProgramFiles),
+                CleanupCatalog.KnownFolder(Environment.SpecialFolder.ApplicationData),
                 CleanupCatalog.KnownFolder(Environment.SpecialFolder.UserProfile),
                 CleanupCatalog.KnownFolder(Environment.SpecialFolder.LocalApplicationData),
                 CleanupCatalog.KnownFolder(Environment.SpecialFolder.CommonApplicationData),
@@ -252,7 +261,10 @@ public sealed class CleanupEngine
                 if (IsSameOrParent(root, protectedFolder))
                     return false;
             }
-            return true;
+            // ProgramFilesX86 can be unavailable on 32-bit Windows.
+            string x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86,
+                Environment.SpecialFolderOption.DoNotVerify);
+            return string.IsNullOrEmpty(x86) || !IsSameOrParent(root, x86);
         }
         catch (Exception error) when (IsFileError(error) || error is ArgumentException or NotSupportedException)
         {

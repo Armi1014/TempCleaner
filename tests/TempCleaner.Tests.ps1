@@ -91,6 +91,43 @@ Describe 'TempCleaner path safety' {
     It 'allows new optional cache roots when they are on the allowlist' {
         (Test-IsDangerousPath -Path 'C:\Users\TestUser\AppData\Local\D3DSCache\entry.bin' -AllowedRoots $allowedRoots) | Should Be $false
     }
+
+    It 'reserves optional caches and system targets even in Basic mode' {
+        $options = New-DefaultOptions
+        $options.Preset = 'Basic'
+        $targets = Get-RunTargets -Options $options
+        $temp = $targets | Where-Object Desc -eq 'User Temp Files'
+        ($temp.ReservedRoots -contains (Get-ThumbnailCachePath)) | Should Be $true
+        ($temp.ReservedRoots -contains "$env:LOCALAPPDATA\D3DSCache") | Should Be $true
+        ($temp.ReservedRoots -contains (Join-Path ([Environment]::GetFolderPath('Windows')) 'Temp')) | Should Be $true
+        ($temp.ReservedRoots -contains "$env:LOCALAPPDATA\TempCleaner\Logs") | Should Be $true
+    }
+
+    It 'blocks a temp folder covering a reserved cache without blocking similar names' {
+        $root = Join-Path $env:TEMP ("tc_overlap_{0}" -f [guid]::NewGuid().ToString('N'))
+        $cache = Join-Path $root 'Explorer'
+        New-Item -ItemType Directory -Path $cache -Force | Out-Null
+        try {
+            $other = Join-Path $cache 'other.db'
+            Set-Content -LiteralPath $other -Value 'preserve'
+            Set-Content -LiteralPath (Join-Path $cache 'thumbcache_1.db') -Value 'thumbnail'
+            foreach ($path in @($root, "$cache\")) {
+                $scan = Invoke-FolderScan -Path $path -Description 'User Temp Files' -SilentMode -AllowedRoots @($root) -ReservedRoots @($cache.ToUpperInvariant())
+                $scan.PreResolvedResult | Should Be 'Failed'
+                $scan.FileItems.Count | Should Be 0
+                $scan.FolderItems.Count | Should Be 0
+            }
+            (Get-PathSafetyIssue -Path $cache -AllowedRoots @($root) -ReservedRoots @("$cache-old")) | Should BeNullOrEmpty
+            $thumbs = Invoke-FolderScan -Path $cache -Description 'Thumbnails' -SilentMode -AllowedRoots @($cache) -IncludePatterns @('thumbcache*.db') -NoRecurse
+            $thumbs.FileItems.Count | Should Be 1
+            Invoke-FolderDeletion -Scan $thumbs
+            (Test-Path -LiteralPath $other) | Should Be $true
+            (Test-Path -LiteralPath (Join-Path $cache 'thumbcache_1.db')) | Should Be $false
+        }
+        finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 Describe 'TempCleaner execution planning' {

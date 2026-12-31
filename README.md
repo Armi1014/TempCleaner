@@ -4,6 +4,8 @@
 
 An offline Windows utility for reviewing and removing temporary files and caches.
 
+**Custom temporary folders.** The desktop app, CLI and PowerShell script skip the user temp target and report an error if its path matches or contains another built-in cleanup location or the desktop log folder. This applies even when the other target is unselected. For example, if the temp path points to Explorer's cache, only the separately selected thumbnail target can remove its matching files. Set TEMP and TMP to a dedicated temporary folder and restart TempCleaner to resolve a conflict.
+
 ## Portable desktop app 0.7.0
 
 1. Extract the ZIP for your Windows architecture to a folder such as Documents.
