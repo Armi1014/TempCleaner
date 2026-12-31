@@ -24,6 +24,8 @@ Portable ZIP &nbsp; [x64](https://github.com/Armi1014/TempCleaner/releases/lates
   <img src="docs/images/preview.gif" width="100%" alt="TempCleaner scans a sample folder, keeps a 62 MB project autosave and removes 354.5 MB after confirmation.">
 </picture>
 
+<p align="center"><a href="https://github.com/Armi1014/TempCleaner/raw/refs/heads/main/docs/images/preview.mp4">Download the full-resolution demo (60 fps MP4)</a></p>
+
 ## That autosave can stay
 
 A video editor leaves a large preview file next to a project backup. Uncheck the backup and watch the total change. In the demo above, **354.5 MB goes and the 62 MB autosave stays**.
