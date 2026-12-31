@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="TempCleaner.Core.Tests" />
+    <InternalsVisibleTo Include="TempCleaner" />
   </ItemGroup>
 </Project>

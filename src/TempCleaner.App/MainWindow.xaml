@@ -84,7 +84,6 @@
                     </Canvas>
                     <TextBlock Text="TempCleaner" Style="{StaticResource SmoothTitle}" VerticalAlignment="Center" Margin="8,0,0,0"
                                FontSize="20" FontFamily="Segoe UI Variable Display, Segoe UI" FontWeight="Bold"/>
-                    <TextBlock x:Name="ModeLabel" VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Margin="16,0,0,0"/>
                 </StackPanel>
             </DockPanel>
             <Grid x:Name="Dashboard" Grid.Row="1" Margin="14,8,26,26" MaxWidth="1250" MaxHeight="730">
@@ -175,7 +174,7 @@
                             </Border>
                             <TextBlock x:Name="SmartHint" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Subtle}" Margin="9,7,5,4"/>
                         </StackPanel>
-                        <ScrollViewer Grid.Row="2" x:Name="TargetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ScrollViewer Style="{StaticResource ScrollArea}" Grid.Row="2" x:Name="TargetScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
                                 <ItemsControl x:Name="TargetsView" VerticalAlignment="Stretch">
                                     <ItemsControl.ItemsPanel>
@@ -195,7 +194,7 @@
                                 <ItemsControl x:Name="AppsView" ItemTemplate="{Binding ItemTemplate,ElementName=TargetsView}"/>
                             </StackPanel>
                         </ScrollViewer>
-                        <ScrollViewer Grid.Row="2" x:Name="ReviewScroll" VerticalScrollBarVisibility="Auto"
+                        <ScrollViewer Style="{StaticResource ScrollArea}" Grid.Row="2" x:Name="ReviewScroll" VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
                             <ScrollViewer.Resources>
                                 <BooleanToVisibilityConverter x:Key="Visible"/>
@@ -318,7 +317,7 @@
                                                                   VirtualizingPanel.ScrollUnit="Pixel">
                                                         <ItemsControl.Template>
                                                             <ControlTemplate TargetType="ItemsControl">
-                                                                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                                                <ScrollViewer Style="{StaticResource ScrollArea}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
                                                                               CanContentScroll="True" PreviewMouseWheel="ScrollFiles">
                                                                     <ItemsPresenter/>
                                                                 </ScrollViewer>
@@ -357,8 +356,13 @@
                                     <TextBlock x:Name="PathLabel" Margin="8,0,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Grid.Column="1" x:Name="GuardButton" Padding="7,8" Style="{StaticResource Action}" Click="OpenProtection"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                            <Button Grid.Column="1" x:Name="ModeButton" Padding="8,7" Style="{StaticResource Action}" Click="ToggleModes"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource Glyph}" Width="15" Height="15" Data="M2,4 H16 M2,10 H16 M2,16 H16 M5,2 V6 M13,8 V12 M7,14 V18"/>
+                                    <TextBlock x:Name="ModeLabel" Margin="8,0,0,0"/>
+                                </StackPanel>
+                            </Button>
                             <Button Grid.Column="2" x:Name="ResetButton" Padding="6,8" Style="{StaticResource Action}" Click="Reset" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource Glyph}" Data="{StaticResource Refresh}" Width="15" Height="15"/>
@@ -375,7 +379,11 @@
             <Border Width="556" Background="#212133" CornerRadius="20" BorderThickness="1" BorderBrush="#36FFFFFF"
                     Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center" MaxHeight="635" Margin="0,14">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" x:Name="SettingsHeading" FontWeight="SemiBold" FontSize="24"/>
+                    <DockPanel DockPanel.Dock="Top">
+                        <Button x:Name="GuardButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="OpenProtection"
+                                VerticalAlignment="Center" Foreground="{DynamicResource Accent}" Background="{DynamicResource Soft}"/>
+                        <TextBlock x:Name="SettingsHeading" FontWeight="SemiBold" FontSize="24"/>
+                    </DockPanel>
                     <StackPanel DockPanel.Dock="Bottom">
                     <TextBlock x:Name="PreferencesError" Visibility="Collapsed" TextWrapping="Wrap"
                                Foreground="{StaticResource Warning}" Margin="0,12,0,0" AutomationProperties.LiveSetting="Assertive"/>
@@ -385,7 +393,7 @@
                                 Margin="6,0,0,0" Click="SaveSettings"/>
                     </UniformGrid>
                     </StackPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="OptionsScroll">
+                    <ScrollViewer Style="{StaticResource ScrollArea}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="OptionsScroll">
                         <StackPanel Margin="0,0,6,0">
                             <TextBlock x:Name="LanguageLabel" Style="{StaticResource Section}"/>
                             <Border Background="#141422" CornerRadius="12" Padding="3">
@@ -422,7 +430,7 @@
             </Border>
         </Grid>
         <Grid x:Name="DetailPanel" Visibility="Collapsed" Background="#BD080812" KeyboardNavigation.TabNavigation="Cycle">
-            <Border Width="570" Background="#212133" CornerRadius="20" BorderThickness="1" BorderBrush="#36FFFFFF"
+            <Border Width="644" Background="#212133" CornerRadius="20" BorderThickness="1" BorderBrush="#36FFFFFF"
                     Padding="26" HorizontalAlignment="Center" VerticalAlignment="Center" MaxHeight="616" Margin="0,20">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" x:Name="DetailHeading" FontWeight="SemiBold" FontSize="24" TextWrapping="Wrap" Margin="0,0,0,12"/>
@@ -430,7 +438,7 @@
                         <Button x:Name="DetailClose" Click="CloseDetail" DockPanel.Dock="Right" Style="{StaticResource Action}" Background="#14FFFFFF" Foreground="{StaticResource Ink}" MinWidth="100"/>
                         <TextBlock x:Name="DetailError" Foreground="{StaticResource Warning}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
                     </DockPanel>
-                    <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer Style="{StaticResource ScrollArea}" x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="Details" Margin="0,0,8,0"/>
                     </ScrollViewer>
                 </DockPanel>

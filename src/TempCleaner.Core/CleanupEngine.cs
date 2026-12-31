@@ -32,7 +32,14 @@ public sealed record CleanupResult(IReadOnlyList<TargetResult> Targets, bool Can
 
 public sealed class CleanupPlan
 {
-    internal CleanupPlan(IReadOnlyList<TargetPlan> targets) => Targets = targets;
+    internal CleanupPlan(IReadOnlyList<TargetPlan> targets, bool previewOnly = false)
+    {
+        Targets = targets;
+        PreviewOnly = previewOnly;
+    }
+
+    internal bool PreviewOnly { get; }
+    internal IEnumerable<CleanupEntry> Entries => Targets.SelectMany(t => t.Files.Concat(t.Folders));
 
     internal IReadOnlyList<TargetPlan> Targets { get; }
     public CleanupResult Preview => new(Targets.Select(target => target.Result()).ToArray());
@@ -41,7 +48,7 @@ public sealed class CleanupPlan
 
     public IEnumerable<PreviewFile> FilesFor(string targetId) =>
         Targets.Where(t => t.Target.Id == targetId).SelectMany(t => t.Files)
-            .Select(entry => new PreviewFile(entry.Path, entry.Snapshot.Length, entry.Snapshot.WrittenFileTime));
+            .Select(entry => entry.Info);
 
     // Resolve protections against the same handle snapshots used to approve deletion.
     public HashSet<string> ProtectedEntries(ProtectionPolicy policy, DateTime utcNow)
@@ -52,7 +59,7 @@ public sealed class CleanupPlan
         foreach (var target in Targets)
         foreach (var entry in target.Files.Concat(target.Folders))
         {
-            if (policy.Days > 0 && (entry.Snapshot.WrittenFileTime >= cutoff || entry.Snapshot.WrittenFileTime <= 0))
+            if (policy.Days > 0 && (entry.Info.WrittenFileTime >= cutoff || entry.Info.WrittenFileTime <= 0))
             {
                 result.Add(entry.Path);
                 continue;
@@ -93,7 +100,7 @@ public sealed class CleanupPlan
             {
                 if (excluded.Contains(file.Path)) continue;
                 copy.Files.Add(file);
-                copy.Bytes += file.Snapshot.Length;
+                copy.Bytes += file.Info.Bytes;
             }
             // Clearing every file in a category also opts out of its empty folders.
             if (target.Files.Count == 0 || copy.Files.Count != 0)
@@ -102,11 +109,17 @@ public sealed class CleanupPlan
         }
         if (filtered.All(target => target.Files.Count == 0) && Targets.Any(target => target.Files.Count > 0))
             foreach (var target in filtered) target.Folders.Clear();
-        return new(filtered);
+        return new(filtered, PreviewOnly);
     }
 }
 
-internal sealed record CleanupEntry(string Path, SafeCleanupFile.Snapshot Snapshot);
+internal sealed record CleanupEntry(PreviewFile Info, SafeCleanupFile.Snapshot? Identity)
+{
+    internal CleanupEntry(string path, SafeCleanupFile.Snapshot identity)
+        : this(new PreviewFile(path, identity.Length, identity.WrittenFileTime), identity) { }
+
+    internal string Path => Info.Path;
+}
 
 // Keep full counts even when the path sample is capped. An inaccessible or redirected
 // cleanup root always needs attention, unlike an individual entry inside that root.
@@ -115,6 +128,13 @@ internal sealed class CleanupDiagnostics
     internal Dictionary<CleanupIssueKind, int> Counts { get; }
     internal List<CleanupIssue> Sample { get; }
     internal int Skipped { get; private set; }
+
+    internal CleanupDiagnostics(TargetResult source)
+    {
+        Counts = new(source.IssueCounts);
+        Sample = new(source.Issues);
+        Skipped = source.Skipped;
+    }
 
     internal CleanupDiagnostics(CleanupDiagnostics? source = null)
     {
@@ -291,6 +311,7 @@ public sealed class CleanupEngine
     public CleanupResult Clean(CleanupPlan plan, CancellationToken cancellation = default,
         IProgress<CleanupProgress>? progress = null)
     {
+        if (plan.PreviewOnly) throw new InvalidOperationException("A remote preview cannot authorize local deletion.");
         var results = new List<TargetResult>(plan.Targets.Count);
         for (int index = 0; index < plan.Targets.Count; index++)
         {
@@ -309,8 +330,9 @@ public sealed class CleanupEngine
                     break;
                 try
                 {
-                    bytes += SafeCleanupFile.DeleteEntry(entry.Path, entry.Snapshot, target.Target.Path, target.Root);
-                    if (entry.Snapshot.IsDirectory)
+                    var snapshot = entry.Identity ?? throw new InvalidOperationException("Missing local file identity.");
+                    bytes += SafeCleanupFile.DeleteEntry(entry.Path, snapshot, target.Target.Path, target.Root);
+                    if (snapshot.IsDirectory)
                         directories++;
                     else
                         files++;

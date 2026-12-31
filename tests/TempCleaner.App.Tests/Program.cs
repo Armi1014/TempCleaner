@@ -1,14 +1,23 @@
 using System.Globalization;
 using System.IO;
+using System.Diagnostics;
+using System.IO.Pipes;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using TempCleaner;
 
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args is ["--pipe-test", var guid, var pid])
+        {
+            Environment.ExitCode = SystemSession.RunConnected(Guid.Parse(guid), int.Parse(pid),
+                stream => SystemSession.ServeAsync(stream, [ProbeTarget()], ""));
+            return;
+        }
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("hu-HU");
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var fixture = Directory.CreateTempSubdirectory("tc_settings_");
@@ -22,6 +31,21 @@ internal static class Program
             File.Delete(path);
 
             var window = new MainWindow(false, false) { PreferencesPath = path };
+            var viewport = new ScrollViewer
+            {
+                Width = 480, Height = 270, Style = (Style)window.FindResource("ScrollArea"),
+                Content = new Border { Height = 75000 }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            viewport.Measure(new Size(480, 270));
+            viewport.Arrange(new Rect(0, 0, 480, 270));
+            viewport.UpdateLayout();
+            var scrollbar = (ScrollBar)viewport.Template.FindName("PART_VerticalScrollBar", viewport);
+            var track = (Track)scrollbar.Template.FindName("PART_Track", scrollbar);
+            var presenter = (ScrollContentPresenter)viewport.Template.FindName("PART_ScrollContentPresenter", viewport);
+            Check(track.Thumb.ActualWidth >= 19 && track.Thumb.ActualHeight >= 43,
+                "Very long lists retain a large scrollbar grip.");
+            Check(presenter.ActualWidth > 0 && presenter.ActualWidth + scrollbar.ActualWidth <= viewport.ActualWidth,
+                "The scrollbar has its own column outside content.");
             var rows = window.TargetsView.Items.Cast<TargetRow>().ToArray();
             rows[2].Selected = true;
             Click(window.PathButton);
@@ -77,7 +101,29 @@ internal static class Program
                 "Recommended leaves app caches alone.");
             Mode(restored.CustomOption);
             Check(categories.Single(r => r.Selected).Target.Id == "thumbnails", "Custom choices survive preset switches.");
+            Check(restored.SmartPanel.Visibility == Visibility.Collapsed, "Presets start collapsed.");
+            Click(restored.ModeButton);
+            Check(restored.SmartPanel.Visibility == Visibility.Visible, "Current mode reveals presets.");
+            Click(restored.SystemButton);
+            Check(restored.TargetsView.Items.Cast<TargetRow>().Any(r => r.Target.Id == "system-temp") &&
+                !restored.TargetsView.Items.Cast<TargetRow>().Any(r => r.Selected) && !restored.AnalyzeButton.IsEnabled,
+                "Same window enters system view with no preselection or scan.");
+            Click(restored.SystemButton);
+            Check(restored.TargetsView.Items.Cast<TargetRow>().Single(r => r.Selected).Target.Id == "thumbnails",
+                "Switching back restores custom selections.");
+            Click(restored.SettingsButton);
+            Click(restored.GuardButton);
+            Click(restored.DetailClose);
+            Check(restored.SettingsPanel.IsEnabled && !restored.Workspace.IsEnabled,
+                "Closing protection returns to the current settings.");
+            Click(restored.DiscardButton);
             restored.Close();
+            var appRow = new TargetRow(new CleanupTarget("app-edge", "Edge", "Edge", path), false, () => { });
+            appRow.SetRunning(true);
+            Check(appRow.Subtitle.Contains("Close the app"), "Open app shows a warning.");
+            appRow.SetRunning(false);
+            Check(appRow.Subtitle == "Web cache", "Closed app shows only the cache type.");
+            Task.Run(() => CheckSession(fixture.FullName)).GetAwaiter().GetResult();
 
             var system = new MainWindow(true, saved.Language == "hu", saved.Animations) { PreferencesPath = path };
             Check(system.SettingsLabel.Text == "Beállítások" && !system.MotionEnabled,
@@ -148,6 +194,78 @@ internal static class Program
             File.Delete(path);
             fixture.Delete();
             app.Shutdown();
+        }
+    }
+
+    private static CleanupTarget ProbeTarget() =>
+        new("probe", "Probe", "Probe", Path.Combine(AppContext.BaseDirectory, "missing-pipe-probe"));
+
+    private static async Task CheckSession(string fixture)
+    {
+        // Exercise the real PID, executable and pipe ACL checks without requesting elevation.
+        var id = Guid.NewGuid();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using (var probe = await SystemSession.ConnectAsync(id, new ProcessStartInfo(Environment.ProcessPath!,
+            $"--pipe-test {id:N} {Environment.ProcessId}") { CreateNoWindow = true }, timeout.Token))
+        {
+            var response = await probe.AnalyzeAsync([ProbeTarget()], new Progress<CleanupProgress>(), timeout.Token);
+            Check(response.Preview.Targets.Single().Missing, "Verified child process returned a read-only preview.");
+        }
+        var root = Directory.CreateDirectory(Path.Combine(fixture, "worker")).FullName;
+        var target = new CleanupTarget("test", "Test", "Test", root);
+        string kept = Path.Combine(root, "keep"), removed = Path.Combine(root, "remove"), late = Path.Combine(root, "late");
+        string policy = Path.Combine(fixture, "protection.json");
+        try
+        {
+            foreach (bool protect in new[] { true, false })
+            {
+                File.WriteAllText(kept, "a");
+                File.WriteAllText(removed, "test");
+                string pipeId = Guid.NewGuid().ToString("N");
+                using var server = new NamedPipeServerStream(pipeId, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                using var client = new NamedPipeClientStream(".", pipeId, PipeDirection.InOut, PipeOptions.Asynchronous);
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await Task.WhenAll(server.WaitForConnectionAsync(stop.Token), client.ConnectAsync(stop.Token));
+                using var session = new SystemSession(server);
+                var worker = SystemSession.ServeAsync(client, [target], policy);
+                var progress = new Progress<CleanupProgress>();
+                var view = await session.AnalyzeAsync([target], progress, stop.Token);
+                var approved = view.ExcludingFiles(new HashSet<string> { kept });
+                Check(approved.Preview.Targets.Single().Bytes == 4, "Worker preview respects exclusions.");
+                bool rejected = false;
+                try { new CleanupEngine().Clean(approved); }
+                catch (InvalidOperationException) { rejected = true; }
+                Check(rejected, "Worker preview cannot authorize local deletion.");
+                foreach (int[] invalid in new int[][] { [], [-1], [0, 0], [10] })
+                {
+                    bool blocked = false;
+                    try { SystemSession.SelectEntries(view, invalid); }
+                    catch (IOException) { blocked = true; }
+                    Check(blocked, "Invalid worker index selection rejected.");
+                }
+                File.WriteAllText(late, "late");
+                if (protect) new ProtectionPolicy(0, [removed]).Save(policy, ProtectionPolicy.Load(policy));
+                try
+                {
+                    var result = await session.CleanAsync(approved, progress, stop.Token).WaitAsync(stop.Token);
+                    Check(!protect && result.Targets.Single().DeletedBytes == 4 && !File.Exists(removed),
+                        "Worker deletes only the selected snapshot.");
+                }
+                catch (IOException) when (protect)
+                {
+                    Check(File.Exists(removed), "Worker rechecks new protection rules.");
+                }
+                await worker.WaitAsync(stop.Token);
+                Check(File.Exists(kept) && File.Exists(late), "Unchecked and newly created files survive.");
+                File.Delete(policy);
+                File.Delete(late);
+            }
+        }
+        finally
+        {
+            foreach (string file in new[] { kept, removed, late, policy, policy + ".lock" }) File.Delete(file);
+            Directory.Delete(root);
         }
     }
 

@@ -6,6 +6,8 @@ internal sealed class TargetRow : INotifyPropertyChanged
 {
     private readonly Action changed;
     private readonly string description;
+    private readonly string runningHint;
+    private bool running;
     private bool selected;
     private string outcome = "";
     private string issues = "";
@@ -17,6 +19,7 @@ internal sealed class TargetRow : INotifyPropertyChanged
         this.changed = changed;
         selected = initialSelection ?? target.SelectedByDefault;
         string T(string h, string e) => Words.Get(hu ? "hu" : language, h, e);
+        runningHint = T("Webes gyorsítótár · Előbb zárd be az alkalmazást", "Web cache · Close the app first");
         (Name, description, Color, Symbol) = target.Id switch
         {
             "user-temp" or "system-temp" => (T(target.Hungarian, target.English),
@@ -47,7 +50,7 @@ internal sealed class TargetRow : INotifyPropertyChanged
                 T("Más gépekkel megosztható frissítési adatok", "Update data cached for sharing"),
                 "#6CDEC6", "M2,8 H21 L16,3 M22,16 H3 L8,21"),
             _ when target.Id.StartsWith("app-") => (target.English,
-                T("Webes gyorsítótár · Előbb zárd be az alkalmazást", "Web cache · Close the app first"),
+                T("Webes gyorsítótár", "Web cache"),
                 target.Id switch
                 {
                     "app-chrome" => "#FFBC6C", "app-edge" => "#64DACF", "app-vscode" => "#73BDFF",
@@ -75,7 +78,13 @@ internal sealed class TargetRow : INotifyPropertyChanged
     public string Symbol { get; }
     public string Color { get; }
     public string Size { get; private set; } = "";
-    public string Subtitle => paths ? Target.Path : outcome.Length > 0 ? outcome : description;
+    public string Subtitle => paths ? Target.Path : outcome.Length > 0 ? outcome : running ? runningHint : description;
+    internal void SetRunning(bool value)
+    {
+        if (running == value) return;
+        running = value;
+        PropertyChanged?.Invoke(this, new(nameof(Subtitle)));
+    }
     public string Details => string.Join(Environment.NewLine, new[] { Help, Target.Path, outcome, issues }.Where(s => s.Length > 0));
     public bool HasWarnings { get; private set; }
     public bool Selected

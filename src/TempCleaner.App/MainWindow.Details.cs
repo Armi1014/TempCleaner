@@ -16,6 +16,7 @@ public partial class MainWindow
     {
         bool open = DetailPanel.IsVisible;
         Workspace.IsEnabled = false;
+        SettingsPanel.IsEnabled = false;
         DetailPanel.Visibility = Visibility.Visible;
         DetailHeading.Text = heading;
         DetailClose.Content = T("Bezárás", "Close");
@@ -31,8 +32,10 @@ public partial class MainWindow
     {
         DetailPanel.Visibility = Visibility.Collapsed;
         Details.Children.Clear();
-        Workspace.IsEnabled = true;
-        FocusAction();
+        SettingsPanel.IsEnabled = true;
+        Workspace.IsEnabled = SettingsPanel.Visibility != Visibility.Visible;
+        if (Workspace.IsEnabled) FocusAction();
+        else GuardButton.Focus();
     }
 
     private TextBlock Label(string text, string color = "Subtle", int size = 14) => new()
@@ -81,7 +84,7 @@ public partial class MainWindow
         Details.Children.Add(ActionButton(T("A fájl mindig maradjon meg", "Always keep this file"), () => Keep(file.FullPath)));
         Details.Children.Add(ActionButton(T("A teljes mappa védelme", "Protect the entire folder"),
             () => Keep(Path.GetDirectoryName(file.FullPath)!)));
-        Details.Children.Add(ActionButton(T("Védelem kezelése", "Manage protection"), () => OpenProtection(sender, e)));
+        Details.Children.Add(ActionButton(T("Fájlok védelme", "File protection"), () => OpenProtection(sender, e)));
     }
 
     private void ChangePolicy(ProtectionPolicy old, ProtectionPolicy next)
@@ -119,7 +122,9 @@ public partial class MainWindow
         {
             Paths = [.. policy.Paths.Append(Path.GetFullPath(path)).Distinct(StringComparer.OrdinalIgnoreCase)]
         });
-        Details.Children.Add(Label(T("Módosítás óta eltelt idő", "Protect recently modified files"), "Ink", 16));
+        Details.Children.Add(Label(T("A védett fájlokat a TempCleaner kihagyja, akkor is, ha a teljes kategóriát kijelölöd.",
+            "TempCleaner skips protected files even when you select the entire category.")));
+        Details.Children.Add(Label(T("Frissen módosított fájlok védelme", "Protect recently modified files"), "Ink", 16));
         var age = new UniformGrid { Columns = 3 };
         foreach (int days in new[] { 0, 1, 7 })
         {
@@ -143,6 +148,8 @@ public partial class MainWindow
             if (dialog.ShowDialog(this) == true) Add(dialog.FolderName);
         }));
         Details.Children.Add(add);
+        if (policy.Paths.Length == 0)
+            Details.Children.Add(Label(T("Még nincs hozzáadott fájl vagy mappa.", "No files or folders added yet.")));
         foreach (string path in policy.Paths)
         {
             var row = new DockPanel();
@@ -171,15 +178,42 @@ public partial class MainWindow
             return;
         }
         long bytes = (long)Math.Min(long.MaxValue, runs.Sum(r => (decimal)r.Bytes));
-        Details.Children.Add(Label(FormatBytes(bytes), "Accent", 32));
-        Details.Children.Add(Label(F("{0:N0} törölt fájl  ·  {1:N0} sikeres takarítás  ·  {2:N0} futás",
-            "Files removed  {0:N0}   ·   Successful  {1:N0}   ·   Runs  {2:N0}",
-            runs.Sum(r => r.Files), runs.Count(r => r.Successful), runs.Length), "Ink"));
-        Details.Children.Add(Label(T("Törölt fájlok mérete · elmúlt 30 nap", "Size removed · last 30 days")));
+        var metrics = new UniformGrid { Columns = 3, Margin = new Thickness(-4, 0, -4, 12) };
+        void Metric(string title, string number, string color)
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(Label(title, "Subtle", 13));
+            stack.Children.Add(new Viewbox
+            {
+                StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left,
+                Child = Label(number, color, 23)
+            });
+            metrics.Children.Add(new Border
+            {
+                Background = (Brush)FindResource("Soft"), CornerRadius = new(12),
+                Margin = new Thickness(4), Padding = new Thickness(12, 6, 12, 6), Child = stack
+            });
+        }
+        Metric(T("Törölt adatok", "Total removed"), FormatBytes(bytes), "Accent");
+        Metric(T("Törölt fájlok", "Files removed"), $"{runs.Sum(r => r.Files):N0}", "Ink");
+        Metric(T("Sikeres takarítások", "Completed runs"), $"{runs.Count(r => r.Successful):N0} / {runs.Length:N0}", "Good");
+        Details.Children.Add(metrics);
+
+        DockPanel Pair(TextBlock left, TextBlock right)
+        {
+            var panel = new DockPanel();
+            DockPanel.SetDock(right, Dock.Right);
+            panel.Children.Add(right);
+            panel.Children.Add(left);
+            return panel;
+        }
         var graph = new UniformGrid { Columns = 30, Height = 84 };
         var days = Enumerable.Range(-29, 30).Select(i => DateTime.Today.AddDays(i)).Select(date =>
             (Date: date, Bytes: (long)Math.Min(long.MaxValue, runs.Where(r => r.When.LocalDateTime.Date == date)
                 .Sum(r => (decimal)r.Bytes)))).ToArray();
+        long month = (long)Math.Min(long.MaxValue, days.Sum(day => (decimal)day.Bytes));
+        Details.Children.Add(Pair(Label(T("Törölt adatok · elmúlt 30 nap", "Size removed · last 30 days"), "Ink", 16),
+            Label(FormatBytes(month), "Accent", 16)));
         long max = days.Max(d => d.Bytes);
         foreach (var day in days)
         {
@@ -190,19 +224,20 @@ public partial class MainWindow
                 Background = (Brush)FindResource(day.Bytes == 0 ? "Line" : "Accent"), CornerRadius = new(4),
                 ToolTip = $"{day.Date:d} · {FormatBytes(day.Bytes)}"
             };
-            graph.Children.Add(bar);
+            var cell = new Grid { Background = Brushes.Transparent, ToolTip = bar.ToolTip };
+            cell.Children.Add(bar);
+            graph.Children.Add(cell);
             if (MotionEnabled)
                 bar.BeginAnimation(HeightProperty, new DoubleAnimation(4, height, TimeSpan.FromMilliseconds(380))
                     { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         }
         Details.Children.Add(graph);
+        Details.Children.Add(Pair(Label(days[0].Date.ToString("MMM d"), "Subtle", 12),
+            Label(T("Ma", "Today"), "Subtle", 12)));
         Details.Children.Add(Label(T("Legutóbbi takarítások", "Recent cleanups"), "Ink", 16));
         foreach (var run in runs.Take(20))
         {
-            var row = new DockPanel();
-            var size = Label(FormatBytes(run.Bytes), run.Successful ? "Good" : run.RoutineOnly && run.ExitCode == 1 ? "Subtle" : "Warning");
-            DockPanel.SetDock(size, Dock.Right);
-            row.Children.Add(size);
+            string color = run.Successful ? "Good" : run.RoutineOnly && run.ExitCode == 1 ? "Subtle" : "Warning";
             string status = run.ExitCode switch
             {
                 3 => T("Megszakítva", "Canceled"),
@@ -211,8 +246,26 @@ public partial class MainWindow
                 2 => T("Részleges", "Partial"),
                 1 => T("Sikertelen", "Failed"), _ => T("Sikeres", "Complete")
             };
-            row.Children.Add(Label($"{run.When.LocalDateTime:g}   ·   {status}   ·   {FileCount(run.Files)}{IssueSummary(run.Skipped, 0)}"));
-            Details.Children.Add(row);
+            var row = new DockPanel { Margin = new Thickness(2, 5, 2, 6) };
+            var size = Label(FormatBytes(run.Bytes), "Ink", 16);
+            size.VerticalAlignment = VerticalAlignment.Center;
+            size.Margin = new Thickness(12, 0, 3, 0);
+            DockPanel.SetDock(size, Dock.Right);
+            row.Children.Add(size);
+            var outcome = Label(status, color);
+            outcome.Width = 108;
+            outcome.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(outcome);
+            var info = new StackPanel();
+            var stamp = Label(run.When.LocalDateTime.ToString("g"), "Ink");
+            stamp.Margin = new Thickness(2, 1, 0, 0);
+            var counts = Label(FileCount(run.Files) + IssueSummary(run.Skipped, 0), "Subtle", 13);
+            counts.Margin = new Thickness(2, 2, 0, 1);
+            info.Children.Add(stamp);
+            info.Children.Add(counts);
+            row.Children.Add(info);
+            Details.Children.Add(new Border { BorderThickness = new Thickness(0, 1, 0, 0),
+                BorderBrush = (Brush)FindResource("Line"), Child = row });
         }
         Details.Children.Add(Label(T("Az utolsó 1000 asztali takarítás helyi összesítése. A naplók külön maradnak.",
             "Totals cover the last 1,000 desktop runs on this PC. Logs are separate.")));

@@ -14,6 +14,10 @@ public sealed class CleanOrb : FrameworkElement
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch clock = new();
     private readonly TranslateTransform floatOffset = new();
+    private readonly TranslateTransform nearStars = new();
+    private readonly TranslateTransform farStars = new();
+    private readonly TranslateTransform sphereOffset = new();
+    private Vector velocity;
     private readonly TranslateTransform gaze = new();
     private readonly TranslateTransform reflectionOffset = new();
     private readonly RotateTransform tilt = new();
@@ -92,14 +96,15 @@ public sealed class CleanOrb : FrameworkElement
         CacheMode = null;
         if (moving) CompositionTarget.Rendering -= Follow;
         moving = false;
-        destination = default;
+        velocity = destination = default;
+        nearStars.X = nearStars.Y = farStars.X = farStars.Y = sphereOffset.X = sphereOffset.Y = 0;
         gaze.X = gaze.Y = reflectionOffset.X = reflectionOffset.Y = tilt.Angle = 0;
     }
 
     internal void LookAt(Vector direction)
     {
         if (!motionEnabled || suspended || !IsVisible || !IsLoaded) return;
-        destination = direction * 11;
+        destination = direction * 13;
         if (moving) return;
         if ((destination - new Vector(gaze.X, gaze.Y)).LengthSquared < .0025) return;
         CacheMode = null;
@@ -111,17 +116,29 @@ public sealed class CleanOrb : FrameworkElement
     private void Follow(object? sender, EventArgs e)
     {
         Vector current = new(gaze.X, gaze.Y);
-        var delta = destination - current;
-        if (delta.LengthSquared < .0025)
+        // Exact critically damped spring, independent of monitor refresh rate.
+        const double frequency = 19;
+        double dt = Math.Min(.075, followClock.Elapsed.TotalSeconds);
+        followClock.Restart();
+        var delta = current - destination;
+        var kick = velocity + delta * frequency;
+        double decay = Math.Exp(-frequency * dt);
+        current = destination + (delta + kick * dt) * decay;
+        velocity = (velocity - kick * (frequency * dt)) * decay;
+        if ((current - destination).LengthSquared < .0004 && velocity.LengthSquared < .04)
         {
             current = destination;
+            velocity = default;
             CompositionTarget.Rendering -= Follow;
             moving = false;
             CacheIfIdle();
         }
-        else
-            current += delta * (1 - Math.Exp(-followClock.Elapsed.TotalSeconds * 14));
-        followClock.Restart();
+        nearStars.X = current.X * .82;
+        nearStars.Y = current.Y * .82;
+        farStars.X = -current.X * .38;
+        farStars.Y = -current.Y * .38;
+        sphereOffset.X = current.X * .3;
+        sphereOffset.Y = current.Y * .3;
         gaze.X = current.X;
         gaze.Y = current.Y;
         reflectionOffset.X = -current.X * .68;
@@ -221,6 +238,7 @@ public sealed class CleanOrb : FrameworkElement
         dc.DrawEllipse(Done ? GreenGlow : halo, null, default, 202, 180);
         DrawDust(dc, phase);
         if (state == OrbState.Complete && t < 1) Celebrate(dc, t);
+        dc.PushTransform(sphereOffset);
         dc.PushTransform(new ScaleTransform(1 + pulse, 1 + pulse));
         var sphere = new EllipseGeometry(default, 108, 108);
         dc.PushClip(sphere);
@@ -306,6 +324,7 @@ public sealed class CleanOrb : FrameworkElement
         dc.Pop();
         dc.Pop();
         dc.Pop();
+        dc.Pop();
     }
 
     private static void Band(DrawingContext dc, Brush brush, double start, double a, double b, double end,
@@ -331,7 +350,7 @@ public sealed class CleanOrb : FrameworkElement
         dc.Pop();
     }
 
-    private static void DrawDust(DrawingContext dc, double phase)
+    private void DrawDust(DrawingContext dc, double phase)
     {
         for (int i = 0; i < 36; i++)
         {
@@ -339,13 +358,17 @@ public sealed class CleanOrb : FrameworkElement
             double radius = 123 + (i * 43 % 62);
             double x = Math.Cos(angle) * radius, y = Math.Sin(angle) * radius * .9;
             if (Math.Abs(y) > 148 || Math.Abs(x) + Math.Abs(y) < 121) continue;
+            dc.PushTransform(i % 7 == 0 ? nearStars : farStars);
             dc.PushOpacity(.53 + .34 * Math.Cos(i + phase));
             if (i % 7 == 0) Star(dc, x, y, 5 + i % 6, Dots[i % 4]);
             else dc.DrawEllipse(Dots[i % 4], null, new(x, y), 1.5, 1.5);
             dc.Pop();
+            dc.Pop();
         }
+        dc.PushTransform(nearStars);
         Star(dc, -122, -72, 10, Shine);
         Star(dc, 113, 70, 7, Brushes.Aquamarine);
+        dc.Pop();
     }
 
     private static void Celebrate(DrawingContext dc, double t)

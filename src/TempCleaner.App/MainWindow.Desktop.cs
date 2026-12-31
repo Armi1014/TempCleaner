@@ -30,7 +30,7 @@ public partial class MainWindow
 
     private async Task CheckVersion()
     {
-        if (!CheckButton.IsEnabled || system) return;
+        if (!CheckButton.IsEnabled || systemLaunch) return;
         CheckButton.IsEnabled = false;
         VersionLabel.Text = T("Keresés…", "Checking…");
         prefs = prefs with { LastCheck = DateTime.UtcNow };
@@ -60,7 +60,7 @@ public partial class MainWindow
     {
         VersionLabel.Text = $"TempCleaner  {Current.ToString(3)}";
         var newer = NewVersion(prefs.Available);
-        ReleaseButton.Visibility = UpdateButton.Visibility = VisibleIf(!system && newer != null);
+        ReleaseButton.Visibility = UpdateButton.Visibility = VisibleIf(!systemLaunch && newer != null);
         ReleaseButton.Content = F("{0} megtekintése a GitHubon", "View {0} on GitHub", newer ?? "");
     }
 

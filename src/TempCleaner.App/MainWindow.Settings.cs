@@ -40,6 +40,7 @@ public partial class MainWindow
         ApplyTheme(prefs.Theme);
         SettingsPanel.Visibility = Visibility.Collapsed;
         Workspace.IsEnabled = true;
+        RefreshApps();
         SettingsButton.Focus();
     }
 
@@ -88,7 +89,7 @@ public partial class MainWindow
             else SelectionChanged();
         }
         CloseSettings(sender, e);
-        if (desktop && !system)
+        if (desktop && !systemLaunch)
         {
             ConfigureTray();
             if (enableUpdates) _ = CheckVersion();

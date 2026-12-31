@@ -19,7 +19,10 @@ public partial class MainWindow : Window
     private readonly bool desktop;
     private string mode;
     private readonly HashSet<string> locked = new(StringComparer.Ordinal);
-    private readonly bool system;
+    private readonly bool systemLaunch;
+    private bool system;
+    private SystemSession? session;
+    private bool showModes;
     private TargetRow[] rows;
     private CleanupResult? lastResult;
     private DispatcherTimer? counter;
@@ -50,21 +53,21 @@ public partial class MainWindow : Window
         ApplyTheme(prefs.Theme);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
-        this.system = system;
+        systemLaunch = this.system = system;
         this.hungarian = hungarian;
         this.animations = animations;
         paths = !system && prefs.ShowPaths;
-        rows = CleanupCatalog.GetTargets(system).Select(target =>
-            new TargetRow(target, hungarian, ManualSelection,
-                system ? false : mode == "Custom" && prefs.Selected != null ? prefs.Selected.Contains(target.Id)
-                : MatchesMode(mode, target), prefs.Language)).ToArray();
+        rows = BuildRows();
         BindTargets();
         Localize();
         SelectionChanged();
+        appTimer.Tick += (_, _) => RefreshApps();
+        Activated += (_, _) => { appTimer.Start(); RefreshApps(); };
+        Deactivated += (_, _) => appTimer.Stop();
         Loaded += (_, _) => SystemParameters.StaticPropertyChanged += WindowsPreferencesChanged;
         ContentRendered += (_, _) =>
         {
-            if (desktop && !system)
+            if (desktop && !systemLaunch)
             {
                 if (prefs.Maximized) WindowState = WindowState.Maximized;
                 ConfigureTray();
@@ -78,8 +81,10 @@ public partial class MainWindow : Window
         {
             SystemParameters.StaticPropertyChanged -= WindowsPreferencesChanged;
             closing = true;
+            session?.Dispose();
+            appTimer.Stop();
             tray?.Dispose();
-            if (desktop && !system) SaveWindow();
+            if (desktop && !systemLaunch) SaveWindow();
             counter?.Stop();
             Orb.ConfigureMotion(false, true);
         };
@@ -88,11 +93,9 @@ public partial class MainWindow : Window
     private void Localize()
     {
         Title = system ? T("TempCleaner · Rendszerkarbantartás", "TempCleaner · System cleanup") : "TempCleaner";
-        ModeLabel.Text = system ? T("Rendszerkarbantartás", "System cleanup") : "";
-        SystemText.Text = T("Rendszerkarbantartás", "System cleanup");
-        SystemButton.Visibility = VisibleIf(!system);
-        SystemButton.ToolTip = T("Megnyitás rendszergazdaként külön ablakban", "Open a separate administrator window");
-        TargetHeading.Text = T("Kategóriák", "Categories");
+        SystemText.Text = system ? T("Saját fájlok", "User cleanup") : T("Rendszerkarbantartás", "System cleanup");
+        SystemButton.Visibility = VisibleIf(!systemLaunch);
+        SystemButton.ToolTip = SystemText.Text;
         CleanLabel.Text = T("Takarítás", "Clean selected");
         CancelButton.Content = T("Megszakítás", "Cancel");
         LogLabel.Text = T("Napló", "Open log");
@@ -134,6 +137,8 @@ public partial class MainWindow : Window
     private void SelectionChanged()
     {
         if (batch) return;
+        session?.Dispose();
+        session = null;
         fresh = true;
         locked.Clear();
         scanPlan = null;
@@ -157,7 +162,7 @@ public partial class MainWindow : Window
             return;
         }
         bool select = rows.Any(row => !row.Selected);
-        prefs = prefs with { GentleAge = GentleAge };
+        if (!system) prefs = prefs with { GentleAge = GentleAge };
         mode = "Custom";
         SelectRows(_ => select);
     }
@@ -212,11 +217,13 @@ public partial class MainWindow : Window
     {
         bool idle = active is null;
         bool preview = Reviewing;
-        TargetHeading.Text = preview ? T("Fájlok áttekintése", "Review files") : system ? T("Kategóriák", "Categories") : T("Okos takarítás", "Smart Cleanup");
+        TargetHeading.Text = preview ? T("Fájlok áttekintése", "Review files") : system ? T("Rendszerkarbantartás", "System cleanup") : T("Kategóriák", "Categories");
         TargetScroll.Visibility = VisibleIf(!preview);
         ReviewScroll.Visibility = VisibleIf(preview);
         ReviewView.IsEnabled = AppsView.IsEnabled = AppsButton.IsEnabled = GuardButton.IsEnabled = StatsButton.IsEnabled = idle;
-        SmartPanel.Visibility = VisibleIf(!preview && !system);
+        ModeButton.Visibility = VisibleIf(!preview && !system);
+        ModeButton.IsEnabled = idle;
+        SmartPanel.Visibility = VisibleIf(!preview && !system && showModes);
         SmartPanel.IsEnabled = idle;
         RefreshMode();
         bool any = rows.Any(row => row.Selected);
@@ -233,7 +240,9 @@ public partial class MainWindow : Window
         CancelButton.Visibility = VisibleIf(!idle);
         CancelButton.IsEnabled = active?.IsCancellationRequested == false;
         Hint.Visibility = VisibleIf(fresh && idle);
-        Hint.Text = T("Az elemzés nem töröl fájlokat.", "Scanning never deletes files.");
+        Hint.Text = system && !CleanupCatalog.IsAdministrator()
+            ? T("Az elemzéshez rendszergazdai jóváhagyás kell.", "Scanning requires administrator approval.")
+            : T("Az elemzés nem töröl fájlokat.", "Scanning never deletes files.");
         AutomationProperties.SetName(AnalyzeButton, AnalyzeLabel.Text);
         AutomationProperties.SetName(CleanButton, CleanLabel.Text);
         AutomationProperties.SetName(RefreshButton, RefreshLabel.Text);
@@ -246,14 +255,18 @@ public partial class MainWindow : Window
     private async void Analyze(object sender, RoutedEventArgs e)
     {
         if (active != null || Confirming || !rows.Any(row => row.Selected)) return;
+        showModes = false;
         SelectionChanged();
         var targets = rows.Where(row => row.Selected).Select(row => row.Target).ToArray();
         await RunOperation(true, async (token, progress) =>
         {
-            var (next, protectedEntries) = await Task.Run(() =>
+            var (next, protectedEntries) = await Task.Run(async () =>
             {
                 var policy = EffectivePolicy();
-                var analyzed = engine.Analyze(targets, token, progress);
+                if (system && !CleanupCatalog.IsAdministrator())
+                    session = await SystemSession.StartAsync(token);
+                var analyzed = session == null ? engine.Analyze(targets, token, progress)
+                    : await session.AnalyzeAsync(targets, progress, token);
                 return (analyzed, analyzed.ProtectedEntries(policy, DateTime.UtcNow));
             });
             token.ThrowIfCancellationRequested();
@@ -325,7 +338,9 @@ public partial class MainWindow : Window
         plan = null;
         lastResult = null;
         logPath = null;
-        await RunOperation(false, (token, progress) => Task.Run(() => engine.Clean(approved, token, progress)));
+        await RunOperation(false, (token, progress) => approved.PreviewOnly
+            ? Task.Run(() => (session ?? throw new IOException("System scan expired.")).CleanAsync(approved, progress, token))
+            : Task.Run(() => engine.Clean(approved, token, progress)));
     }
 
     private async Task RunOperation(bool scan, Func<CancellationToken, IProgress<CleanupProgress>, Task<CleanupResult>> run)
@@ -363,11 +378,11 @@ public partial class MainWindow : Window
             if (!scan && !History.Record(HistoryPath, result))
                 StatusDetail.Text += T(" · A statisztika nem menthető", " · Stats unavailable");
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or Win32Exception { NativeErrorCode: 1223 })
         {
-            SetStatus("", T("Elemzés megszakítva", "Scan canceled"), T("Nem történt törlés.", "No files were deleted."), OrbState.Canceled);
+            SetStatus("", scan ? T("Elemzés megszakítva", "Scan canceled") : T("Takarítás megszakítva", "Cleanup canceled"), T("Nem történt törlés.", "No files were deleted."), OrbState.Canceled);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or Win32Exception or TimeoutException)
         {
             scanPlan = null;
             ReviewView.ItemsSource = null;
@@ -376,6 +391,11 @@ public partial class MainWindow : Window
         }
         finally
         {
+            if (!Reviewing)
+            {
+                session?.Dispose();
+                session = null;
+            }
             active = null;
             RefreshControls();
             FocusAction();
@@ -533,7 +553,7 @@ public partial class MainWindow : Window
     {
         if (active is null)
         {
-            if (desktop && !system) prefs = SnapshotPreferences();
+            if (desktop && !systemLaunch) prefs = SnapshotPreferences();
             return;
         }
         e.Cancel = true;
@@ -555,20 +575,32 @@ public partial class MainWindow : Window
         }
     }
 
+    private TargetRow[] BuildRows() => CleanupCatalog.GetTargets(system).Select(target =>
+        new TargetRow(target, hungarian, ManualSelection,
+            !system && (mode == "Custom" && prefs.Selected != null ? prefs.Selected.Contains(target.Id)
+                : MatchesMode(mode, target)), prefs.Language)).ToArray();
+
     private void OpenSystem(object sender, RoutedEventArgs e)
     {
-        if (system || Environment.ProcessPath is not { } executable)
-            return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(executable, "--system") { UseShellExecute = true, Verb = "runas" })?.Dispose();
-        }
-        catch (Win32Exception error)
-        {
-            SetStatus("", T("A rendszerablak nem nyílt meg", "System window did not open"),
-                error.NativeErrorCode == 1223
-                    ? T("A felhasználói célpontok továbbra is elérhetők.", "User targets are still available.")
-                    : error.Message, OrbState.Attention);
-        }
+        if (systemLaunch || active != null || !Workspace.IsEnabled) return;
+        if (!system) prefs = SnapshotPreferences();
+        system = !system;
+        showModes = false;
+        mode = system ? "Custom" : prefs.Mode;
+        paths = !system && prefs.ShowPaths;
+        rows = BuildRows();
+        BindTargets();
+        Localize();
+        SelectionChanged();
+        TargetScroll.ScrollToTop();
+        FocusAction();
+        RefreshApps();
+        if (!MotionEnabled) return;
+        var slide = new TranslateTransform();
+        Dashboard.RenderTransform = slide;
+        var speed = TimeSpan.FromMilliseconds(240);
+        slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(system ? 18 : -18, 0, speed)
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        Dashboard.BeginAnimation(OpacityProperty, new DoubleAnimation(.35, 1, speed));
     }
 }

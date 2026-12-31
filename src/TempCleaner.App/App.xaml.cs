@@ -7,6 +7,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is ["--system-scan", ..])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Shutdown(Task.Run(() => SystemSession.RunWorker(e.Args)).GetAwaiter().GetResult());
+            return;
+        }
         bool system = e.Args.SequenceEqual(["--system"]);
         string path = AppPreferences.FilePath;
         string systemPath = System.IO.Path.ChangeExtension(path, "system.json");

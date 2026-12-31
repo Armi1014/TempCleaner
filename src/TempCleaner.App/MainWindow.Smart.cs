@@ -1,4 +1,7 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -25,10 +28,41 @@ public partial class MainWindow
         AppsButton.Visibility = VisibleIf(Apps.Any());
     }
 
+    private readonly DispatcherTimer appTimer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(4) };
+
+    private void RefreshApps()
+    {
+        if (!IsActive || !AppsView.IsVisible || !Apps.Any() || active != null) return;
+        // A browser preloaded in the background does not have a window to close.
+        var open = new HashSet<string>();
+        foreach (var process in Process.GetProcesses())
+        using (process)
+        {
+            try
+            {
+                string? id = process.ProcessName.ToLowerInvariant() switch
+                {
+                    "chrome" => "app-chrome", "msedge" => "app-edge", "brave" => "app-brave",
+                    "discord" => "app-discord", "code" => "app-vscode", "slack" => "app-slack",
+                    _ => null
+                };
+                if (id != null && !open.Contains(id) && process.MainWindowHandle != IntPtr.Zero) open.Add(id);
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { }
+        }
+        foreach (var row in Apps) row.SetRunning(open.Contains(row.Target.Id));
+    }
+
+    private void ToggleModes(object sender, RoutedEventArgs e)
+    {
+        showModes = !showModes;
+        RefreshControls();
+    }
+
     private void ManualSelection()
     {
         if (batch) return;
-        prefs = prefs with { GentleAge = GentleAge };
+        if (!system) prefs = prefs with { GentleAge = GentleAge };
         mode = "Custom";
         SelectionChanged();
     }
@@ -37,7 +71,8 @@ public partial class MainWindow
     {
         if (sender is not RadioButton option || active != null || Reviewing) return;
         string next = option.Name[..^6];
-        if (mode == next) return;
+        showModes = false;
+        if (mode == next) { RefreshControls(); return; }
         if (mode == "Custom") prefs = SnapshotPreferences();
         if (next == "Custom" && prefs.Selected == null) prefs = prefs with { GentleAge = GentleAge };
         mode = next;
@@ -49,6 +84,7 @@ public partial class MainWindow
 
     private void JumpApps(object sender, RoutedEventArgs e)
     {
+        RefreshApps();
         AppsButton.BringIntoView();
         TargetScroll.ScrollToBottom();
         AppsButton.Focus();
@@ -64,9 +100,12 @@ public partial class MainWindow
 
     private void RefreshMode()
     {
-        ((RadioButton)FindName(mode + "Option")).IsChecked = true;
+        var option = (RadioButton)FindName(mode + "Option");
+        option.IsChecked = true;
+        ModeLabel.Text = (string)option.Content;
+        ModeButton.ToolTip = T("Okos takarítás", "Smart Cleanup");
         SmartHint.Text = GentleAge ? T("Az elmúlt 7 napban módosított fájlok védettek.", "Files modified in the last 7 days are protected.")
-            : mode == "Deep" ? T("Minden kategória. Zárd be az alkalmazásokat.", "All categories. Close your apps and review carefully.")
+            : mode == "Deep" ? T("Minden kategória. Ellenőrizd a kijelölést.", "All categories. Review your selection carefully.")
             : mode == "Custom" ? T("A saját kijelölésedet megjegyezzük.", "Your selection is saved for next time.")
             : T("Ideiglenes fájlok és a Windows webes gyorsítótára.", "Temporary files and the Windows web cache.");
         JumpButton.Visibility = VisibleIf(Apps.Any() && !Reviewing);
@@ -87,12 +126,12 @@ public partial class MainWindow
 
     private AppPreferences SnapshotPreferences()
     {
-        if (system) return prefs;
+        if (systemLaunch) return prefs;
         var bounds = RestoreBounds;
         return prefs with
         {
-            ShowPaths = paths, Mode = mode, GentleAge = prefs.GentleAge,
-            Selected = mode == "Custom" ? rows.Where(r => r.Selected).Select(r => r.Target.Id).ToArray() : prefs.Selected,
+            ShowPaths = system ? prefs.ShowPaths : paths, Mode = system ? prefs.Mode : mode,
+            Selected = !system && mode == "Custom" ? rows.Where(r => r.Selected).Select(r => r.Target.Id).ToArray() : prefs.Selected,
             Width = bounds.IsEmpty ? Width : bounds.Width, Height = bounds.IsEmpty ? Height : bounds.Height,
             Maximized = WindowState == WindowState.Maximized
         };
@@ -111,7 +150,7 @@ public partial class MainWindow
         StatsLabel.Text = T("Statisztika", "Stats");
         StatsButton.ToolTip = StatsLabel.Text;
         NameControl(UpdateButton, T("Frissítés érhető el", "Update available"));
-        GuardButton.Content = T("Védelem", "Protection");
+        GuardButton.Content = T("Fájlok védelme", "File protection");
         GentleOption.Content = T("Kímélő", "Gentle");
         RecommendedOption.Content = T("Ajánlott", "Recommended");
         DeepOption.Content = T("Alapos", "Deep");
@@ -122,7 +161,7 @@ public partial class MainWindow
         UpdatesHint.Text = T("Naponta egyszer ellenőrzi a GitHubot indításkor. Te döntesz a letöltésről.",
             "Checks GitHub on launch, at most once a day. You choose when to download.");
         CheckButton.Content = T("Keresés most", "Check now");
-        TrayOption.Visibility = UpdatesOption.Visibility = UpdatesHint.Visibility = CheckButton.Visibility = VisibleIf(!system);
+        TrayOption.Visibility = UpdatesOption.Visibility = UpdatesHint.Visibility = CheckButton.Visibility = VisibleIf(!systemLaunch);
         UpdateVersionLabel();
         RefreshMode();
     }
