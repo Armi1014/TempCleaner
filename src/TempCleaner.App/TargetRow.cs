@@ -11,11 +11,11 @@ internal sealed class TargetRow : INotifyPropertyChanged
     private string issues = "";
     private bool paths;
 
-    public TargetRow(CleanupTarget target, bool hu, Action changed)
+    public TargetRow(CleanupTarget target, bool hu, Action changed, bool? initialSelection = null)
     {
         Target = target;
         this.changed = changed;
-        selected = target.SelectedByDefault;
+        selected = initialSelection ?? target.SelectedByDefault;
         string T(string h, string e) => hu ? h : e;
         (Name, description, Color, Symbol) = target.Id switch
         {

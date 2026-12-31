@@ -14,9 +14,10 @@ namespace TempCleaner;
 public partial class MainWindow : Window
 {
     private readonly CleanupEngine engine = new();
-    private readonly bool hungarian;
+    private bool hungarian;
     private readonly bool system;
-    private readonly TargetRow[] rows;
+    private TargetRow[] rows;
+    private CleanupResult? lastResult;
     private DispatcherTimer? counter;
     private CleanupPlan? plan;
     private CancellationTokenSource? active;
@@ -26,13 +27,34 @@ public partial class MainWindow : Window
     private bool fresh = true;
     private bool Confirming => ConfirmPanel.Visibility == Visibility.Visible;
 
-    public MainWindow(bool system, bool hungarian)
+    public MainWindow(bool system, bool hungarian, bool animations = true)
     {
         InitializeComponent();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         this.system = system;
         this.hungarian = hungarian;
+        this.animations = animations;
+        rows = CleanupCatalog.GetTargets(system).Select(target => new TargetRow(target, hungarian, SelectionChanged)).ToArray();
+        TargetsView.ItemsSource = rows;
+        Localize();
+        SelectionChanged();
+        Loaded += (_, _) => SystemParameters.StaticPropertyChanged += WindowsPreferencesChanged;
+        ContentRendered += (_, _) =>
+        {
+            FocusAction();
+            TargetScroll.ScrollToTop();
+        };
+        Closed += (_, _) =>
+        {
+            SystemParameters.StaticPropertyChanged -= WindowsPreferencesChanged;
+            counter?.Stop();
+            Orb.ConfigureMotion(false, true);
+        };
+    }
+
+    private void Localize()
+    {
         Title = system ? T("TempCleaner · Rendszerkarbantartás", "TempCleaner · System cleanup") : "TempCleaner";
         ModeLabel.Text = system ? T("Rendszerkarbantartás", "System cleanup") : "";
         SystemText.Text = T("Rendszerkarbantartás", "System cleanup");
@@ -50,18 +72,14 @@ public partial class MainWindow : Window
         ConfirmButton.Content = T("Végleges törlés", "Delete permanently");
         NameControl(MinButton, T("Kis méret", "Minimize"));
         NameControl(CloseButton, T("Bezárás", "Close"));
+        SettingsHeading.Text = SettingsLabel.Text = T("Beállítások", "Settings");
+        AutomationProperties.SetName(SettingsButton, SettingsLabel.Text);
+        LanguageLabel.Text = T("Nyelv", "Language");
+        MotionOption.Content = T("Animációk", "Animations");
+        DiscardButton.Content = T("Mégse", "Cancel");
+        SaveButton.Content = T("Mentés", "Save");
         UpdateCaption();
-        rows = CleanupCatalog.GetTargets(system).Select(target => new TargetRow(target, hungarian, SelectionChanged)).ToArray();
-        TargetsView.ItemsSource = rows;
-        SetPaths(false);
-        SelectionChanged();
-        ContentRendered += (_, _) =>
-        {
-            Orb.Show(OrbState.Ready);
-            FocusAction();
-            TargetScroll.ScrollToTop();
-        };
-        Closed += (_, _) => counter?.Stop();
+        SetPaths(paths);
     }
 
     private string T(string hu, string en) => hungarian ? hu : en;
@@ -85,6 +103,7 @@ public partial class MainWindow : Window
         if (batch) return;
         fresh = true;
         plan = null;
+        lastResult = null;
         logPath = null;
         foreach (var row in rows) row.SetOutcome();
         int n = rows.Count(row => row.Selected);
@@ -123,7 +142,7 @@ public partial class MainWindow : Window
         foreach (var row in rows) row.ShowPaths(value);
     }
 
-    private void SetStatus(string caption, string title, string detail, OrbState state = OrbState.Ready)
+    private void SetStatus(string caption, string title, string detail, OrbState state = OrbState.Ready, bool animate = true)
     {
         counter?.Stop();
         Kicker.Text = caption;
@@ -133,10 +152,11 @@ public partial class MainWindow : Window
             OrbState.Attention or OrbState.Partial or OrbState.Canceled => "Warning",
             _ => "Accent"
         });
+        bool newTitle = StatusTitle.Text != title;
         StatusTitle.Text = title;
         StatusDetail.Text = detail;
-        Orb.Show(state);
-        if (IsLoaded && SystemParameters.ClientAreaAnimation)
+        Orb.Show(state, animate);
+        if (newTitle && animate && IsLoaded && MotionEnabled)
             Summary.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(210)));
         if (UIElementAutomationPeer.FromElement(StatusTitle) is { } peer)
             peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -147,7 +167,7 @@ public partial class MainWindow : Window
         bool idle = active is null;
         bool preview = plan?.CanClean == true;
         bool any = rows.Any(row => row.Selected);
-        TargetsView.IsEnabled = SystemButton.IsEnabled = SelectButton.IsEnabled = ResetButton.IsEnabled = idle;
+        TargetsView.IsEnabled = SettingsButton.IsEnabled = SystemButton.IsEnabled = SelectButton.IsEnabled = ResetButton.IsEnabled = idle;
         SelectButton.Content = rows.All(row => row.Selected) ? T("Kijelölés törlése", "Deselect all") : T("Összes kijelölése", "Select all");
         AnalyzeButton.IsEnabled = idle && !preview && any;
         AnalyzeButton.Visibility = VisibleIf(idle && !preview);
@@ -196,7 +216,7 @@ public partial class MainWindow : Window
                 $"\nOf the {plan.DirectoryCount:N0} selected subfolders, only those left empty will be removed.");
         Workspace.IsEnabled = false;
         ConfirmPanel.Visibility = Visibility.Visible;
-        if (SystemParameters.ClientAreaAnimation)
+        if (MotionEnabled)
             ConfirmPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
         BackButton.Focus();
     }
@@ -213,6 +233,7 @@ public partial class MainWindow : Window
         if (!Confirming || active != null || plan is not { CanClean: true } approved) return;
         Dismiss(sender, e);
         plan = null;
+        lastResult = null;
         logPath = null;
         await RunOperation(false, (token, progress) => Task.Run(() => engine.Clean(approved, token, progress)));
     }
@@ -239,6 +260,15 @@ public partial class MainWindow : Window
         try
         {
             var result = await run(cancellation.Token, progress);
+            lastResult = result;
+            try
+            {
+                logPath = CleanupLog.Save(result, scan);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                logPath = null;
+            }
             ShowResult(result, scan);
         }
         catch (OperationCanceledException)
@@ -258,7 +288,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowResult(CleanupResult result, bool scan)
+    private void ShowResult(CleanupResult result, bool scan, bool animate = true)
     {
         foreach (var row in rows) row.SetOutcome();
         foreach (var target in result.Targets)
@@ -300,16 +330,10 @@ public partial class MainWindow : Window
         if (warnings > 0)
             detail += T($"  ·  {warnings:N0} kihagyás vagy hiba", $"  ·  {warnings:N0} skips or errors");
 
-        try
-        {
-            logPath = CleanupLog.Save(result, scan);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
+        if (logPath is null)
             detail += T(" · A napló mentése sikertelen.", " · Could not save the log.");
-        }
-        SetStatus(caption, title, detail, state);
-        if (state is OrbState.Complete or OrbState.Partial && total > 0 && SystemParameters.ClientAreaAnimation)
+        SetStatus(caption, title, detail, state, animate);
+        if (animate && state is (OrbState.Complete or OrbState.Partial) && total > 0 && MotionEnabled)
             CountUp(total);
     }
 
@@ -335,7 +359,8 @@ public partial class MainWindow : Window
     private void KeyPressed(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape) return;
-        if (Confirming) Dismiss(sender, e);
+        if (SettingsPanel.IsVisible) CloseSettings(sender, e);
+        else if (Confirming) Dismiss(sender, e);
         else if (active != null) Cancel(sender, e);
         else return;
         e.Handled = true;
@@ -350,6 +375,7 @@ public partial class MainWindow : Window
     private void UpdateCaption()
     {
         bool large = WindowState == WindowState.Maximized;
+        Orb.ConfigureMotion(MotionEnabled, WindowState == WindowState.Minimized);
         Frame.Margin = new Thickness(large ? SystemParameters.WindowResizeBorderThickness.Left + 4 : 0);
         MaxIcon.Data = Geometry.Parse(large ? "M1,4 H10 V13 H1 Z M4,4 V1 H13 V10 H10" : "M1,1 H12 V12 H1 Z");
         NameControl(MaxButton, large ? T("Visszaállítás", "Restore") : T("Teljes méret", "Maximize"));

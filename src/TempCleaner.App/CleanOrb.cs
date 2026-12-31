@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace TempCleaner;
@@ -12,6 +13,17 @@ public sealed class CleanOrb : FrameworkElement
 {
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch clock = new();
+    private readonly TranslateTransform floatOffset = new();
+    private readonly TranslateTransform gaze = new();
+    private readonly TranslateTransform reflectionOffset = new();
+    private readonly RotateTransform tilt = new();
+    private readonly RotateTransform sway = new();
+    private readonly BitmapCache idleCache = new(1.25);
+    private readonly Stopwatch followClock = new();
+    private Vector destination;
+    private bool moving;
+    private bool motionEnabled = true;
+    private bool suspended;
     private OrbState state;
     private double time;
     private bool Busy => state is OrbState.Scanning or OrbState.Cleaning;
@@ -24,32 +36,116 @@ public sealed class CleanOrb : FrameworkElement
         timer.Tick += (_, _) => Advance();
         IsVisibleChanged += (_, _) => UpdateTimer();
         Loaded += (_, _) => UpdateTimer();
-        Unloaded += (_, _) => timer.Stop();
+        Unloaded += (_, _) => StopMotion();
         SnapsToDevicePixels = false;
+        RenderTransformOrigin = new Point(.5, .53);
+        RenderTransform = new TransformGroup { Children = { sway, floatOffset } };
     }
 
-    public void Show(OrbState value)
+    public void Show(OrbState value, bool animate = true)
     {
+        if (state == value && value == OrbState.Ready && clock.IsRunning) return;
         state = value;
-        clock.Restart();
+        if (animate) clock.Restart();
+        else clock.Reset();
         UpdateTimer();
+    }
+
+    internal void ConfigureMotion(bool enabled, bool paused)
+    {
+        if (motionEnabled == enabled && suspended == paused) return;
+        motionEnabled = enabled;
+        suspended = paused;
+        UpdateTimer();
+    }
+
+    // Float the cached artwork as a unit. Only the pointer and state changes move layers independently.
+    private static void Float(Animatable transform, DependencyProperty property, double amount, double seconds)
+    {
+        var animation = new DoubleAnimation(-amount, amount, TimeSpan.FromSeconds(seconds))
+        {
+            AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        Timeline.SetDesiredFrameRate(animation, 30);
+        transform.BeginAnimation(property, animation);
+    }
+
+    private void StopMotion()
+    {
+        timer.Stop();
+        floatOffset.BeginAnimation(TranslateTransform.YProperty, null);
+        sway.BeginAnimation(RotateTransform.AngleProperty, null);
+        CacheMode = null;
+        if (moving) CompositionTarget.Rendering -= Follow;
+        moving = false;
+        destination = default;
+        gaze.X = gaze.Y = reflectionOffset.X = reflectionOffset.Y = tilt.Angle = 0;
+    }
+
+    internal void LookAt(Vector direction)
+    {
+        if (!motionEnabled || suspended || !IsVisible || !IsLoaded) return;
+        destination = direction * 11;
+        if (moving) return;
+        if ((destination - new Vector(gaze.X, gaze.Y)).LengthSquared < .0025) return;
+        CacheMode = null;
+        moving = true;
+        followClock.Restart();
+        CompositionTarget.Rendering += Follow;
+    }
+
+    private void Follow(object? sender, EventArgs e)
+    {
+        Vector current = new(gaze.X, gaze.Y);
+        var delta = destination - current;
+        if (delta.LengthSquared < .0025)
+        {
+            current = destination;
+            CompositionTarget.Rendering -= Follow;
+            moving = false;
+            CacheIfIdle();
+        }
+        else
+            current += delta * (1 - Math.Exp(-followClock.Elapsed.TotalSeconds * 14));
+        followClock.Restart();
+        gaze.X = current.X;
+        gaze.Y = current.Y;
+        reflectionOffset.X = -current.X * .68;
+        reflectionOffset.Y = -current.Y * .55;
+        tilt.Angle = current.X * .48;
     }
 
     private void UpdateTimer()
     {
-        timer.Stop();
-        if (!IsLoaded || !IsVisible) return;
+        StopMotion();
+        if (!IsLoaded || !IsVisible || suspended) return;
         Advance();
-        if (SystemParameters.ClientAreaAnimation && (Busy || time < 1.65))
+        if (!motionEnabled) return;
+        if (state == OrbState.Ready)
+        {
+            Float(floatOffset, TranslateTransform.YProperty, 5, 2.8);
+            Float(sway, RotateTransform.AngleProperty, 2.75, 4.2);
+        }
+        if (Busy || time < 1.65)
             timer.Start();
     }
 
     private void Advance()
     {
-        time = SystemParameters.ClientAreaAnimation ? clock.Elapsed.TotalSeconds : 2;
-        if (!SystemParameters.ClientAreaAnimation || (!Busy && time >= 1.65))
+        time = motionEnabled && clock.IsRunning ? clock.Elapsed.TotalSeconds : 2;
+        if (!motionEnabled || (!Busy && time >= 1.65))
+        {
             timer.Stop();
+            CacheIfIdle();
+        }
         InvalidateVisual();
+    }
+
+    private void CacheIfIdle()
+    {
+        if (state == OrbState.Ready && motionEnabled && !moving && !timer.IsEnabled)
+            CacheMode = idleCache;
     }
 
     private static Color Hex(string hex) => (Color)ColorConverter.ConvertFromString(hex);
@@ -126,12 +222,16 @@ public sealed class CleanOrb : FrameworkElement
         dc.DrawEllipse(BlueLight, null, default, 109, 109);
         dc.DrawEllipse(Done ? GreenLight : PinkLight, null, default, 109, 109);
         double drift = 18 * Math.Sin(phase);
+        dc.PushTransform(tilt);
         Band(dc, Done ? Mint : Ribbon, -35, 75 + drift, -64, 15, 50, drift);
         Band(dc, Done ? Mint : Surf, 22, -40, 100 - drift, -22, 68, -drift);
         Band(dc, Done ? Mint : Ribbon, 37, 132, 30 + drift, -38, 28, drift);
+        dc.Pop();
+        dc.PushTransform(reflectionOffset);
         dc.DrawGeometry(Reflection, null, Gloss);
         dc.DrawGeometry(Reflection, null, Glint);
         dc.DrawEllipse(Highlight, null, default, 109, 109);
+        dc.Pop();
         dc.Pop();
         dc.DrawGeometry(null, new Pen(Rim, 2.2), sphere);
         dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(58,230,220,255)), 5), default, 104, 104);
@@ -142,6 +242,7 @@ public sealed class CleanOrb : FrameworkElement
                 Arc);
             dc.Pop();
         }
+        dc.PushTransform(gaze);
         dc.DrawEllipse(Shadow, null, default, 78, 70);
         if (Done || Caution)
         {
@@ -181,6 +282,7 @@ public sealed class CleanOrb : FrameworkElement
             Star(dc, 35, 31, 10, Shine);
             dc.Pop();
         }
+        dc.Pop();
         dc.Pop();
         dc.Pop();
         dc.Pop();

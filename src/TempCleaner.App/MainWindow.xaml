@@ -2,11 +2,12 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:TempCleaner"
-        Width="1024" Height="704" MinWidth="780" MinHeight="525"
+        Width="1104" Height="704" MinWidth="780" MinHeight="525"
         WindowStartupLocation="CenterScreen" WindowStyle="None" Background="#10101C"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" Foreground="#F7F6FF"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
-        Closing="WindowClosing" PreviewKeyDown="KeyPressed" StateChanged="WindowStateChanged">
+        Closing="WindowClosing" PreviewKeyDown="KeyPressed" StateChanged="WindowStateChanged"
+        PreviewMouseMove="TrackPointer" MouseLeave="ReleasePointer" Deactivated="ReleasePointer">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0"
                       UseAeroCaptionButtons="False" CornerRadius="0"/>
@@ -44,6 +45,13 @@
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Glyph}" Data="M12,2 L21,6 V12 Q20,19 12,22 Q4,19 3,12 V6 Z M8,12 L11,15 16,9"/>
                             <TextBlock x:Name="SystemText" Margin="8,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="SettingsButton" Style="{StaticResource Action}" Click="OpenSettings"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Glyph}" Data="M2,6 H5 M11,6 H22 M2,18 H13 M19,18 H22 M11,6 A3,3 0 1 1 5,6 A3,3 0 1 1 11,6 M19,18 A3,3 0 1 1 13,18 A3,3 0 1 1 19,18"/>
+                            <TextBlock x:Name="SettingsLabel" Margin="8,0,0,0"/>
                         </StackPanel>
                     </Button>
                     <Border Background="{StaticResource Line}" Width="1" Height="18" Margin="12,0"/>
@@ -149,6 +157,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <CheckBox Style="{StaticResource Row}" IsChecked="{Binding Selected,Mode=TwoWay}"
+                                                  Checked="AnimateSelection" Unchecked="AnimateSelection"
                                                   ToolTip="{Binding Details}" AutomationProperties.Name="{Binding Name}"
                                                   AutomationProperties.HelpText="{Binding Details}"/>
                                     </DataTemplate>
@@ -173,6 +182,30 @@
                     </Grid>
                 </Border>
             </Grid>
+        </Grid>
+        <Grid x:Name="SettingsPanel" Visibility="Collapsed" Background="#BD080812" KeyboardNavigation.TabNavigation="Cycle">
+            <Border Width="438" Background="#212133" CornerRadius="20" BorderThickness="1" BorderBrush="#36FFFFFF"
+                    Padding="28" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock x:Name="SettingsHeading" FontWeight="SemiBold" FontSize="24"/>
+                    <TextBlock x:Name="LanguageLabel" FontSize="14" Foreground="{StaticResource Subtle}" Margin="0,24,0,10"/>
+                    <Border Background="#141422" CornerRadius="13" Padding="4">
+                        <UniformGrid Columns="2" KeyboardNavigation.TabNavigation="Once">
+                            <RadioButton x:Name="EnglishOption" GroupName="Language" Content="English" Style="{StaticResource LanguageOption}"/>
+                            <RadioButton x:Name="HungarianOption" GroupName="Language" Content="Magyar" Style="{StaticResource LanguageOption}"/>
+                        </UniformGrid>
+                    </Border>
+                    <CheckBox x:Name="MotionOption" Style="{StaticResource MotionSwitch}" Margin="0,18,0,0"/>
+                    <TextBlock x:Name="MotionHint" FontSize="12.5" Foreground="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                    <TextBlock x:Name="PreferencesError" Visibility="Collapsed" TextWrapping="Wrap"
+                               Foreground="{StaticResource Warning}" Margin="0,12,0,0" AutomationProperties.LiveSetting="Assertive"/>
+                    <UniformGrid Columns="2" Margin="0,26,0,0">
+                        <Button x:Name="DiscardButton" Style="{StaticResource Action}" Background="#14FFFFFF" Foreground="{StaticResource Ink}" Margin="0,0,6,0" Click="CloseSettings"/>
+                        <Button x:Name="SaveButton" Style="{StaticResource MainAction}" FontSize="14" Height="44"
+                                Margin="6,0,0,0" Click="SaveSettings"/>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
         </Grid>
         <Grid x:Name="ConfirmPanel" Visibility="Collapsed" Background="#BD080812" KeyboardNavigation.TabNavigation="Cycle">
             <Border Width="438" Background="#212133" CornerRadius="20" BorderThickness="1" BorderBrush="#36FFFFFF"

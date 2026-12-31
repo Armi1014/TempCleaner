@@ -3,4 +3,5 @@
   <Project Path="src/TempCleaner.Cli/TempCleaner.Cli.csproj" />
   <Project Path="src/TempCleaner.Core/TempCleaner.Core.csproj" />
   <Project Path="tests/TempCleaner.Core.Tests/TempCleaner.Core.Tests.csproj" />
+  <Project Path="tests/TempCleaner.App.Tests/TempCleaner.App.Tests.csproj" />
 </Solution>

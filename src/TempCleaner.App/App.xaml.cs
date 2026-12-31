@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Windows;
 
 namespace TempCleaner;
@@ -9,7 +8,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
         bool system = e.Args.SequenceEqual(["--system"]);
-        bool hungarian = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "hu";
+        var preferences = AppPreferences.Load(AppPreferences.FilePath);
+        bool hungarian = preferences.Language == "hu";
         try
         {
             if (e.Args.Length > 0 && !system)
@@ -19,7 +19,7 @@ public partial class App : Application
                     ? "A rendszerkarbantartáshoz rendszergazdai jóváhagyás szükséges."
                     : "System cleanup requires administrator approval.");
 
-            MainWindow = new MainWindow(system, hungarian);
+            MainWindow = new MainWindow(system, hungarian, preferences.Animations);
             MainWindow.Show();
         }
         catch (Exception error) when (error is ArgumentException or System.IO.IOException or UnauthorizedAccessException)

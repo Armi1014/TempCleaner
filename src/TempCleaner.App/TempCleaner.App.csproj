@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../TempCleaner.Core/TempCleaner.Core.csproj" />
+    <InternalsVisibleTo Include="TempCleaner.App.Tests" />
   </ItemGroup>
 </Project>

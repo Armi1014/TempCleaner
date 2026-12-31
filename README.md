@@ -6,7 +6,7 @@ An offline Windows utility for reviewing and removing temporary files and caches
 
 **Custom temporary folders.** The desktop app, CLI and PowerShell script skip the user temp target and report an error if its path matches or contains another built-in cleanup location or the desktop log folder. This applies even when the other target is unselected. For example, if the temp path points to Explorer's cache, only the separately selected thumbnail target can remove its matching files. Set TEMP and TMP to a dedicated temporary folder and restart TempCleaner to resolve a conflict.
 
-## Portable desktop app 0.8.0
+## Portable desktop app 0.8.1
 
 1. Extract the ZIP for your Windows architecture to a folder such as Documents.
 2. Open **TempCleaner.exe**. Keep the executable and the other extracted files together.
@@ -16,9 +16,11 @@ An offline Windows utility for reviewing and removing temporary files and caches
 
 The animated summary counts the size of files actually deleted, which can differ from the change in free disk space. Partial results show an amber warning and the skipped items or errors. Animations respect the Windows animation setting.
 
-The packages include the .NET runtime. Choose **x64** for 64-bit Intel or AMD PCs, **ARM64** for Windows on ARM, or **x86** for 32-bit Windows 10. The GUI follows the Windows display language for Hungarian and otherwise uses English.
+The desktop app starts in English regardless of the Windows display language. Choose **Settings → Language → Magyar → Save** to switch to Hungarian. You can turn off the floating orb, pointer effects and transitions under **Settings → Animations**. Changes apply immediately after saving and persist in `%LOCALAPPDATA%\TempCleaner\preferences.json`. Changing preferences keeps the current selection and preview.
 
-The app starts with user targets and standard privileges. **Open system targets** opens a separate administrator window with its own selection and preview. Cache files that are in use are reported and skipped. Preview and cleanup logs are stored under `%LOCALAPPDATA%\TempCleaner\Logs`.
+The packages include the .NET runtime. Choose **x64** for 64-bit Intel or AMD PCs, **ARM64** for Windows on ARM, or **x86** for 32-bit Windows 10.
+
+The app starts with user targets and standard privileges. **System cleanup** opens a separate administrator window with its own selection and preview. Cache files that are in use are reported and skipped. Preview and cleanup logs are stored under `%LOCALAPPDATA%\TempCleaner\Logs`.
 
 The same package includes `TempCleaner.Cli.exe` for automation:
 
@@ -118,6 +120,7 @@ Use the .NET 10 SDK on Windows. The native verification program operates on temp
 ```powershell
 dotnet build .\TempCleaner.slnx -c Release
 dotnet run --project .\tests\TempCleaner.Core.Tests -c Release --no-build
+dotnet run --project .\tests\TempCleaner.App.Tests -c Release --no-build
 .\tools\New-PortablePackages.ps1 -OutputPath .\artifacts\packages
 ```
 

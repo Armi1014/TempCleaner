@@ -23,3 +23,5 @@ jobs:
         run: dotnet build TempCleaner.slnx -c Release
       - name: Verify the cleanup engine
         run: dotnet run --project tests/TempCleaner.Core.Tests -c Release --no-build
+      - name: Verify desktop preferences
+        run: dotnet run --project tests/TempCleaner.App.Tests -c Release --no-build
