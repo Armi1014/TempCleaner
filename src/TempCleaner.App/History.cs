@@ -3,8 +3,23 @@ using System.Text.Json;
 
 namespace TempCleaner;
 
-internal sealed record History(DateTimeOffset When, long Bytes, long Files, int ExitCode)
+internal static class CleanupFeedback
 {
+    internal static OrbState State(CleanupResult result)
+    {
+        if (result.Canceled) return OrbState.Canceled;
+        bool removed = result.Targets.Any(t => t.DeletedFiles > 0 || t.DeletedDirectories > 0);
+        if (result.Targets.Any(t => t.Errors > 0))
+            return removed ? OrbState.Partial : OrbState.Attention;
+        return removed ? OrbState.Complete : OrbState.Preview;
+    }
+}
+
+internal sealed record History(DateTimeOffset When, long Bytes, long Files, int ExitCode,
+    long Skipped = 0, bool RoutineOnly = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool Successful => ExitCode == 0 || (RoutineOnly && ExitCode == 2);
     internal static History[] Load(string path)
     {
         try
@@ -28,7 +43,8 @@ internal sealed record History(DateTimeOffset When, long Bytes, long Files, int 
     {
         if (!result.Applied) return true;
         var run = new History(DateTimeOffset.UtcNow, result.Targets.Sum(t => t.DeletedBytes),
-            result.Targets.Sum(t => (long)t.DeletedFiles), result.ExitCode);
+            result.Targets.Sum(t => (long)t.DeletedFiles), result.ExitCode, result.Targets.Sum(t => (long)t.Skipped),
+            result.Targets.All(t => t.Errors == 0) && result.Targets.Any(t => t.Skipped > 0));
         return Save(path, run);
     }
 

@@ -48,7 +48,9 @@ internal static class Program
             Click(window.SaveButton);
             Check(window.SettingsLabel.Text == "Einstellungen" && AppPreferences.Load(path) is
                 { Theme: "Aurora", Tray: true, Updates: false, Language: "de" }, "Appearance and update settings persist.");
-            Check(MainWindow.NewVersion("v1.0.1") != null && MainWindow.NewVersion("v1.0.0") == null &&
+            var current = typeof(MainWindow).Assembly.GetName().Version!;
+            Check(MainWindow.NewVersion($"v{current.Major}.{current.Minor}.{current.Build + 1}") != null &&
+                MainWindow.NewVersion("v" + current.ToString(3)) == null &&
                 MainWindow.NewVersion("v0.9.0") == null && MainWindow.NewVersion("v2.0.1-beta") == null &&
                 MainWindow.NewVersion("https://example.com") == null, "Update check accepts only newer stable tags.");
             Check(window.ConfirmWarning.Text.Contains("Papierkorb") && window.ConfirmWarning.Text.Contains("nicht rückgängig"),
@@ -124,6 +126,17 @@ internal static class Program
                     var result = new CleanupResult([new("review", 8, 900, 2, 32, 1, 1, false, [])], Applied: true);
                     Check(History.Record(history, result) && History.Load(history).Single() is { Bytes: 32, Files: 2, ExitCode: 2 },
                         "Partial cleanups count actual deletions only.");
+                    var routine = new CleanupResult([new TargetResult("review", 28, 99999, 3, 86978, 2, 39,
+                        false, []) { Skipped = 39 }], Applied: true);
+                    Check(CleanupFeedback.State(routine) == OrbState.Complete &&
+                        History.Record(history, routine) && History.Load(history).First() is { Successful: true, Skipped: 39 },
+                        "Three removals and 39 routine skips celebrate actual progress in both UI and history.");
+                    Check(CleanupFeedback.State(routine with { Canceled = true }) == OrbState.Canceled &&
+                        CleanupFeedback.State(result) == OrbState.Partial, "Cancellation and real errors remain distinct.");
+                    var nothing = routine.Targets[0] with { DeletedFiles = 0, DeletedBytes = 0, DeletedDirectories = 0 };
+                    Check(CleanupFeedback.State(new([nothing], Applied: true)) == OrbState.Preview &&
+                        CleanupFeedback.State(new([nothing with { Skipped = 38 }], Applied: true)) == OrbState.Attention,
+                        "Skipped-only runs do not celebrate and failed runs still show a warning.");
                     Check(History.Save(history, null) && History.Load(history).Length == 0, "History can be cleared.");
                 }
                 finally { File.Delete(history); File.Delete(history + ".lock"); }

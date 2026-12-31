@@ -174,7 +174,7 @@ public partial class MainWindow
         Details.Children.Add(Label(FormatBytes(bytes), "Accent", 32));
         Details.Children.Add(Label(F("{0:N0} törölt fájl  ·  {1:N0} sikeres takarítás  ·  {2:N0} futás",
             "Files removed  {0:N0}   ·   Successful  {1:N0}   ·   Runs  {2:N0}",
-            runs.Sum(r => r.Files), runs.Count(r => r.ExitCode == 0), runs.Length), "Ink"));
+            runs.Sum(r => r.Files), runs.Count(r => r.Successful), runs.Length), "Ink"));
         Details.Children.Add(Label(T("Törölt fájlok mérete · elmúlt 30 nap", "Size removed · last 30 days")));
         var graph = new UniformGrid { Columns = 30, Height = 84 };
         var days = Enumerable.Range(-29, 30).Select(i => DateTime.Today.AddDays(i)).Select(date =>
@@ -200,15 +200,18 @@ public partial class MainWindow
         foreach (var run in runs.Take(20))
         {
             var row = new DockPanel();
-            var size = Label(FormatBytes(run.Bytes), run.ExitCode == 0 ? "Good" : "Warning");
+            var size = Label(FormatBytes(run.Bytes), run.Successful ? "Good" : run.RoutineOnly && run.ExitCode == 1 ? "Subtle" : "Warning");
             DockPanel.SetDock(size, Dock.Right);
             row.Children.Add(size);
             string status = run.ExitCode switch
             {
-                3 => T("Megszakítva", "Canceled"), 2 => T("Részleges", "Partial"),
+                3 => T("Megszakítva", "Canceled"),
+                2 when run.Successful => T("Sikeres", "Complete"),
+                1 when run.RoutineOnly => T("Kihagyva", "Skipped"),
+                2 => T("Részleges", "Partial"),
                 1 => T("Sikertelen", "Failed"), _ => T("Sikeres", "Complete")
             };
-            row.Children.Add(Label($"{run.When.LocalDateTime:g}   ·   {status}   ·   {FileCount(run.Files)}"));
+            row.Children.Add(Label($"{run.When.LocalDateTime:g}   ·   {status}   ·   {FileCount(run.Files)}{IssueSummary(run.Skipped, 0)}"));
             Details.Children.Add(row);
         }
         Details.Children.Add(Label(T("Az utolsó 1000 asztali takarítás helyi összesítése. A naplók külön maradnak.",

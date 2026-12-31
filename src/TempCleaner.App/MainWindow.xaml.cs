@@ -393,25 +393,23 @@ public partial class MainWindow : Window
             string note = target.Missing ? T("Nincs ilyen mappa", "Folder not found")
                 : scan ? F("{0} kijelölve", "{0} selected", FileCount(files))
                 : F("{0} törölve", "{0} deleted", FileCount(files));
-            if (target.Warnings > 0)
-            {
-                string reason = target.Issues.Count > 0 ? IssueText(target.Issues[0].Kind) : T("Kihagyva", "Skipped");
-                note = $"{reason} ({target.Warnings:N0})  ·  {note}";
-            }
-            string details = string.Join(Environment.NewLine, target.Issues.Select(issue => $"{IssueText(issue.Kind)} · {issue.Path}"));
-            row.SetOutcome(target.Missing ? "" : FormatBytes(bytes), note, details, target.Warnings > 0);
+            note += IssueSummary(target.Skipped, target.Errors);
+            string details = string.Join(Environment.NewLine,
+                target.IssueCounts.Select(pair => $"{IssueText(pair.Key)} · {pair.Value:N0}")
+                    .Concat(target.Issues.Select(issue => $"{IssueText(issue.Kind)} · {issue.Path}")));
+            row.SetOutcome(target.Missing ? "" : FormatBytes(bytes), note, details, target.Errors > 0);
         }
 
-        long warnings = result.Targets.Sum(t => (long)t.Warnings);
+        long skipped = result.Targets.Sum(t => (long)t.Skipped);
+        long errors = result.Targets.Sum(t => (long)t.Errors);
         long total = result.Targets.Sum(t => scan ? t.Bytes : t.DeletedBytes);
         long count = result.Targets.Sum(t => (long)(scan ? t.Files : t.DeletedFiles));
         long folders = scan ? plan!.DirectoryCount : result.Targets.Sum(t => (long)t.DeletedDirectories);
         bool any = scan ? plan?.CanClean == true : count > 0 || folders > 0;
-        bool success = !scan && result.ExitCode == 0 && any;
         var state = result.Canceled ? OrbState.Canceled
-            : warnings > 0 && !any ? OrbState.Attention
-            : scan || !any ? OrbState.Preview
-            : success ? OrbState.Complete : OrbState.Partial;
+            : scan ? errors > 0 && !any ? OrbState.Attention : OrbState.Preview
+            : CleanupFeedback.State(result);
+        bool success = state == OrbState.Complete;
         string caption = result.Canceled ? T("Takarítás megszakítva", "Cleanup canceled")
             : scan && any ? T("Törölhető adatmennyiség", "Estimated cleanup size")
             : success ? T("Sikeres takarítás", "Cleanup complete")
@@ -419,18 +417,19 @@ public partial class MainWindow : Window
         long kept = scan ? ExcludedCount : 0;
         string title = kept > 0 && !any ? T("Nincs kijelölt fájl", "No files selected")
             : any || result.Canceled ? FormatBytes(total)
-            : warnings > 0 ? T("Nem sikerült", "Could not finish")
+            : errors > 0 ? T("Nem sikerült", "Could not finish")
+            : skipped > 0 && !scan ? T("Nem történt törlés", "Nothing removed")
             : T("Nincs mit törölni", "Nothing to clean");
         string detail = scan ? F("{0}  ·  {1:N0} almappa", "{0}  ·  {1:N0} subfolders", FileCount(count), folders)
             : F("{0} és {1:N0} mappa törölve", "{0} and {1:N0} folders removed", FileCount(count), folders);
         if (prefs.Language == "en" && folders == 1)
             detail = scan ? $"{FileCount(count)}  ·  1 subfolder" : $"{FileCount(count)} and 1 folder removed";
         if (kept > 0) detail += "  ·  " + F("{0:N0} megtartva", "{0:N0} kept", kept);
-        if (warnings > 0) detail += "  ·  " + F("{0:N0} kihagyás vagy hiba", "{0:N0} skips or errors", warnings);
+        detail += IssueSummary(skipped, errors);
 
         if (logPath is null)
             detail += T(" · A napló mentése sikertelen.", " · Could not save the log.");
-        if (scan && !any && kept == 0 && warnings == 0 && !Reviewing && logPath != null && !result.Targets.All(t => t.Missing))
+        if (scan && !any && kept == 0 && skipped == 0 && errors == 0 && !Reviewing && logPath != null && !result.Targets.All(t => t.Missing))
         {
             title = T("Minden rendben", "All clear");
             detail = T("Ezekben a kategóriákban most nincs teendőd.", "Nothing to clean in these categories.");
@@ -488,11 +487,21 @@ public partial class MainWindow : Window
         NameControl(MaxButton, large ? T("Visszaállítás", "Restore") : T("Teljes méret", "Maximize"));
     }
 
+    private string IssueSummary(long skipped, long errors)
+    {
+        string summary = "";
+        if (errors > 0) summary += "  ·  " + (errors == 1 ? T("1 hiba", "1 error") : F("{0:N0} hiba", "{0:N0} errors", errors));
+        if (skipped > 0) summary += "  ·  " + F("{0:N0} kihagyva", "{0:N0} skipped", skipped);
+        return summary;
+    }
+
     private string IssueText(CleanupIssueKind issue) => issue switch
     {
         CleanupIssueKind.Missing => T("Eltűnt", "Missing"),
         CleanupIssueKind.ReparsePoint => T("Átirányítás", "Redirect"),
         CleanupIssueKind.Busy => T("Zárolt", "Locked"),
+        CleanupIssueKind.AccessDenied => T("Hozzáférés megtagadva", "Access denied"),
+        CleanupIssueKind.NotEmpty => T("Nem üres mappa", "Non-empty folder"),
         CleanupIssueKind.Changed => T("Megváltozott", "Changed"),
         CleanupIssueKind.OverlappingRoot => T("Átfedés egy védett mappával", "Overlaps a reserved folder"),
         _ => T("Hozzáférési vagy fájlhiba", "Access or file error")

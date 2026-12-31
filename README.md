@@ -6,9 +6,9 @@
 
 See what’s taking up space, uncheck anything you want to keep, and review the total before you delete.
 
-## [↓ Install TempCleaner for Windows x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-Setup-x64.exe)
+## [↓ Install TempCleaner for Windows x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-Setup-x64.exe)
 
-[Portable x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-win-x64.zip) &nbsp; · &nbsp; [ARM64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-win-arm64.zip) &nbsp; · &nbsp; [x86](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-win-x86.zip) &nbsp; · &nbsp; [Release notes](https://github.com/Armi1014/TempCleaner/releases/tag/v1.0.0)
+[Portable x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-win-x64.zip) &nbsp; · &nbsp; [ARM64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-win-arm64.zip) &nbsp; · &nbsp; [x86](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-win-x86.zip) &nbsp; · &nbsp; [Release notes](https://github.com/Armi1014/TempCleaner/releases/tag/v1.0.1)
 
 English &nbsp; · &nbsp; Magyar &nbsp; · &nbsp; Deutsch &nbsp; · &nbsp; Español
 
@@ -20,7 +20,7 @@ Free & open source &nbsp; · &nbsp; No ads &nbsp; · &nbsp; No account required
 
 ## One click to install
 
-On an Intel or AMD x64 PC, run **[TempCleaner Setup](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.0/TempCleaner-1.0.0-Setup-x64.exe)** and click **Install**. It installs for your account, adds a Start menu shortcut and opens the app. No administrator access is required for installation. Close any running copy before upgrading. The binaries are unsigned, so Windows may show an unknown publisher warning. Checksums are on the release page.
+On an Intel or AMD x64 PC, run **[TempCleaner Setup](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-Setup-x64.exe)** and click **Install**. It installs for your account, adds a Start menu shortcut and opens the app. No administrator access is required for installation. Close any running copy before upgrading. The binaries are unsigned, so Windows may show an unknown publisher warning. Checksums are on the release page.
 
 Prefer a portable copy? Extract the entire ZIP for your processor and run **TempCleaner.exe**. All packages include the .NET runtime and a CLI.
 
@@ -43,6 +43,8 @@ An unchecked path stays excluded through rescans until you close the window. To 
 In this example, TempCleaner found 32 files totaling 420.5 MB. Keeping the 62 MB autosave left **31 files and 358.5 MB** to remove. The screenshots show the same run with sample files.
 
 ![TempCleaner reports 31 files and five folders removed, totaling 358.5 MB](docs/images/complete.png)
+
+**Cleanup complete** shows a green check when something was removed and no errors occurred. The separate **skipped** count includes busy files, redirected entries, inaccessible items, files already gone and folders that are still in use or non-empty. Hover over a category to see counts by reason. A blocked cleanup root, a changed file or an unexpected error still raises a warning.
 
 The final count includes only successful removals. Files that are locked, replaced or changed since the scan can be skipped. Newly created files stay out of the cleanup plan. The size of removed files can differ from the change in free disk space.
 
@@ -96,7 +98,7 @@ The CLI starts its own scan and respects saved Protection rules. It does not inh
 .\TempCleaner.Cli.exe --clean --yes --targets user-temp
 ```
 
-System scans and cleanup require an elevated console, `--system` and explicit `--targets`. JSON results go to standard output and the log path goes to standard error. Press **Ctrl+C** to cancel. Exit codes are `0` for success, `1` for failure, `2` for partial results and `3` for cancellation.
+System scans and cleanup require an elevated console, `--system` and explicit `--targets`. JSON results go to standard output and the log path goes to standard error. Press **Ctrl+C** to cancel. Exit codes are `0` for success, `1` for failure, `2` for partial results and `3` for cancellation. CLI exit codes still include skips for compatibility. JSON results separate `Skipped` and `Errors` and include full counts by reason in `IssueCounts`, even when the path sample is capped at 20 per category.
 
 </details>
 

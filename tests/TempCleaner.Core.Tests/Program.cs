@@ -67,7 +67,30 @@ using (FileStream held = File.Open(locked, FileMode.Open, FileAccess.ReadWrite, 
 
     CleanupPlan lockedPlan = engine.Analyze([Target(child) with { Pattern = "locked.tmp" }]);
     Check(engine.Clean(lockedPlan).ExitCode == 1, "A complete deletion failure exits with 1.");
+    Check(report.Targets[0].Errors >= 2 && report.Targets[0].Skipped >= 2,
+        "Changed files need attention alongside locked files and redirects.");
+    string available = Path.Combine(child, "available.tmp");
+    File.WriteAllText(available, "ok");
+    var mixed = engine.Analyze([Target(child) with { Pattern = "*.tmp" }]);
+    var skipOthers = mixed.FilesFor("fixture").Where(f => f.Path != locked && f.Path != available)
+        .Select(f => f.Path).ToHashSet();
+    var run = engine.Clean(mixed.ExcludingFiles(skipOthers));
+    Check(run.ExitCode == 2 && run.Targets[0] is { DeletedFiles: 1, Errors: 0, Skipped: 2 }
+        && run.Targets[0].IssueCounts[CleanupIssueKind.Busy] == 1 &&
+        run.Targets[0].IssueCounts[CleanupIssueKind.ReparsePoint] == 1 && File.Exists(locked),
+        "Routine skips are counted separately without changing CLI exit codes or locked files.");
+    Check(mixed.Preview.Targets[0] is { Skipped: 1, Errors: 0 }, "Applying a plan does not mutate scan counts.");
 }
+
+var tally = new CleanupDiagnostics();
+for (int i = 0; i < 38; i++) tally.Add(new(CleanupIssueKind.Busy, "locked", ""));
+tally.Add(new(CleanupIssueKind.AccessDenied, "protected", ""));
+tally.Add(new(CleanupIssueKind.Error, "read error", ""));
+var counts = new TargetPlan(Target(child)).Result(run: tally);
+Check(counts is { Warnings: 40, Skipped: 39, Errors: 1, Issues.Count: 20 }
+    && counts.IssueCounts[CleanupIssueKind.Error] == 1, "Errors after the path sample limit remain visible.");
+tally.Add(new(CleanupIssueKind.AccessDenied, "root", ""), root: true);
+Check(tally.Skipped == 39, "A denied root is never a routine skip.");
 
 string thumbnails = Directory.CreateDirectory(Path.Combine(fixtureRoot.Path, "thumbnails")).FullName;
 string thumbnail = Path.Combine(thumbnails, "thumbcache_1.db");
