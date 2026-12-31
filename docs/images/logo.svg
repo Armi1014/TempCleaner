@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 32 32" role="img" aria-label="TempCleaner">
+  <defs>
+    <linearGradient id="glass" x2=".8" y2="1">
+      <stop stop-color="#b6a4ff"/><stop offset=".62" stop-color="#6548d4"/><stop offset="1" stop-color="#393b99"/>
+    </linearGradient>
+  </defs>
+  <circle cx="16" cy="16" r="15.6" fill="url(#glass)" stroke="#b09bff" stroke-width=".8"/>
+  <path fill="white" d="M13 5Q14 16 25 17Q14 18 13 29Q12 18 2 17Q12 16 13 5Z"/>
+  <path fill="#85ffe5" d="M23 3Q24 9 29 9Q24 10 23 15Q22 10 17 9Q22 9 23 3Z"/>
+</svg>

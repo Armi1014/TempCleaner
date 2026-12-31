@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="62" viewBox="0 0 360 62" role="img" aria-label="Download for Windows x64">
+  <defs>
+    <linearGradient id="accent" x2="1" y2=".3">
+      <stop stop-color="#c1b6ff"/><stop offset="1" stop-color="#ba80ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="358" height="60" rx="16" fill="url(#accent)" stroke="#dacfff" stroke-width="2"/>
+  <g fill="#19132e">
+    <path d="M34 20h10v10H34zm12 0h10v10H46zM34 32h10v10H34zm12 0h10v10H46z"/>
+    <text x="202" y="38" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-weight="bold" font-size="19">Download for Windows x64</text>
+  </g>
+</svg>

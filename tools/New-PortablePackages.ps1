@@ -65,16 +65,17 @@ try {
         }
         Copy-Item -LiteralPath 'README.md', 'LICENSE' -Destination $app
         $images = New-Item -ItemType Directory -Path (Join-Path $app 'docs/images') -Force
-        Copy-Item -LiteralPath 'docs/images/review.png', 'docs/images/complete.png' -Destination $images.FullName
+        Copy-Item -LiteralPath 'docs/images/logo.svg', 'docs/images/download.svg', 'docs/images/preview.gif',
+            'docs/images/review.png', 'docs/images/themes.png' -Destination $images.FullName
         Copy-RuntimeNotices $app
         if ($InstallerCompiler -and $rid -eq 'win-x64') {
-            $setup = Join-Path $destination.FullName "TempCleaner-$version-Setup-x64.exe"
+            $setup = Join-Path $destination.FullName 'TempCleaner-Setup-x64.exe'
             if (Test-Path -LiteralPath $setup) { throw "Installer already exists: $setup" }
             & $InstallerCompiler /Qp "/DProductVersion=$version" "/DPackageDir=$app" "/O$($destination.FullName)" (Join-Path $PSScriptRoot 'TempCleaner.iss')
             if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup)) { throw "Installer compilation failed." }
             Get-Item -LiteralPath $setup
         }
-        Save-Package $app ("TempCleaner-{0}-{1}.zip" -f $version, $rid)
+        Save-Package $app "TempCleaner-$rid.zip"
     }
 }
 finally {
