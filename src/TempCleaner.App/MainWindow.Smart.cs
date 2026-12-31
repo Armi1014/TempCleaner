@@ -70,7 +70,7 @@ public partial class MainWindow
             : mode == "Custom" ? T("A saját kijelölésedet megjegyezzük.", "Your selection is saved for next time.")
             : T("Ideiglenes fájlok és a Windows webes gyorsítótára.", "Temporary files and the Windows web cache.");
         JumpButton.Visibility = VisibleIf(Apps.Any() && !Reviewing);
-        JumpButton.Content = F("Appok {0} ↓", "Apps {0} ↓", Apps.Count());
+        JumpButton.Content = F("Appok {0}", "Apps {0}", Apps.Count());
         AppsButton.Content = F("Alkalmazások  ·  {0}/{1}     {2}", "Apps  ·  {0}/{1}     {2}",
             Apps.Count(r => r.Selected), Apps.Count(), Apps.Any(r => !r.Selected)
             ? T("Összes kijelölése", "Select all") : T("Kijelölés törlése", "Deselect all"));
@@ -110,7 +110,7 @@ public partial class MainWindow
     {
         StatsLabel.Text = T("Statisztika", "Stats");
         StatsButton.ToolTip = StatsLabel.Text;
-        UpdateButton.ToolTip = T("Frissítés érhető el", "Update available");
+        NameControl(UpdateButton, T("Frissítés érhető el", "Update available"));
         GuardButton.Content = T("Védelem", "Protection");
         GentleOption.Content = T("Kímélő", "Gentle");
         RecommendedOption.Content = T("Ajánlott", "Recommended");

@@ -6,7 +6,7 @@
 
 See what’s taking up space, uncheck anything you want to keep, and review the total before you delete.
 
-## [↓ Install TempCleaner for Windows x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-Setup-x64.exe)
+## [Install TempCleaner for Windows x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-Setup-x64.exe)
 
 [Portable x64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-win-x64.zip) &nbsp; · &nbsp; [ARM64](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-win-arm64.zip) &nbsp; · &nbsp; [x86](https://github.com/Armi1014/TempCleaner/releases/download/v1.0.1/TempCleaner-1.0.1-win-x86.zip) &nbsp; · &nbsp; [Release notes](https://github.com/Armi1014/TempCleaner/releases/tag/v1.0.1)
 
@@ -29,11 +29,11 @@ Prefer a portable copy? Extract the entire ZIP for your processor and run **Temp
 A video editor leaves a large preview file in your temp folder. Right next to it is an autosave you might still need. With TempCleaner, you can remove one and keep the other.
 
 1. **Start scan** to see how much space each category uses. Scanning leaves the files in place.
-2. **Expand a category** to see the largest files first. Search by name, folder or extension (try `.log`). Click **Size** to switch between size, name and date.
+2. **Expand a category** to see the largest files first. Search by name, folder or extension (try `.log`). Click **Largest first** to switch between size, name and date.
 3. **Uncheck what you want to keep.** The count and size update as you go. When you search, the selection button affects only matching files.
 4. **Clean selected** opens a final review. Go back to make changes or confirm permanent deletion.
 
-An unchecked path stays excluded through rescans until you close the window. To keep it across sessions, click **··· → Always keep this file** or protect its whole folder. **Protection** manages these paths and can also shield files modified in the last 24 hours or seven days. These rules also apply to the CLI. They follow paths, so update them if you move a file.
+An unchecked path stays excluded through rescans until you close the window. To keep it across sessions, open **···** and choose **Always keep this file** or protect its whole folder. **Protection** manages these paths and can also shield files modified in the last 24 hours or seven days. These rules also apply to the CLI. They follow paths, so update them if you move a file.
 
 > [!IMPORTANT]
 > Cleanup bypasses the Recycle Bin. Press **Esc** to dismiss the confirmation or stop a running operation. Files already removed cannot be restored by canceling.

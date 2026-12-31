@@ -26,9 +26,9 @@ internal sealed class ReviewCategory(
     public int Sort { get; set; }
     public string SortLabel => Sort switch
     {
-        1 => T("Név ↑", "Name ↑"),
-        2 => T("Dátum ↓", "Date ↓"),
-        _ => T("Méret ↓", "Size ↓")
+        1 => T("Név A–Z", "Name A–Z"),
+        2 => T("Legújabb elöl", "Newest first"),
+        _ => T("Legnagyobb elöl", "Largest first")
     };
     public void NextSort()
     {

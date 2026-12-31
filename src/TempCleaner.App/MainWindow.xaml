@@ -41,7 +41,9 @@
             <DockPanel Margin="26,0,13,0">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="UpdateButton" Style="{StaticResource Action}" Click="OpenRelease" Visibility="Collapsed"
-                            WindowChrome.IsHitTestVisibleInChrome="True" Foreground="{DynamicResource Accent}" Content="↑"/>
+                            WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="UpdateButton">
+                        <Path Data="{StaticResource Spark}" Fill="{DynamicResource Accent}" Width="16" Height="16" Stretch="Uniform"/>
+                    </Button>
                     <Button x:Name="StatsButton" Style="{StaticResource Action}" Click="OpenStats" WindowChrome.IsHitTestVisibleInChrome="True">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Glyph}" Data="M3,20 V12 M10,20 V4 M17,20 V8" StrokeThickness="2.6"/>
